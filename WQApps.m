@@ -1112,6 +1112,12 @@ static NSDictionary<NSString *, NSString *> *wq_backup_edited_parts(NSString *ba
 // The identity read here pins the folder for the action that follows.
 // `extensions`: also the container of an app extension, which the Cache
 // Cleaner lists (and copies the identifier of) like an app.
+static NSArray<NSString *> *wq_shortcut_container_roots(BOOL extensions)
+{
+    NSString *apps = @"/private/var/mobile/Containers/Data/Application";
+    return extensions ? @[apps, @"/private/var/mobile/Containers/Data/PluginKitPlugin"] : @[apps];
+}
+
 static NSString *wq_shortcut_app_container(NSString *bundleID, BOOL extensions, dev_t *device, ino_t *inode, NSString **error)
 {
     if (!WQAppsSupportBundleIDValid(bundleID)) {
@@ -1136,6 +1142,20 @@ static NSString *wq_shortcut_app_container(NSString *bundleID, BOOL extensions, 
         // that still exists is the app's.
         if (wq_grant(path) && wq_stat(path, &st) && S_ISDIR(st.st_mode)) { found = path; break; }
         stale = path;
+    }
+    // The database does not list every container (many extensions are
+    // missing, issue #93): look on disk, as the Cache Cleaner does, by the
+    // identifier each folder carries.
+    if (!found) {
+        for (NSString *root in wq_shortcut_container_roots(extensions)) {
+            for (NSString *path in wq_enumerate(root, 0, nil, nil) ?: @[]) {
+                if ([[path stringByResolvingSymlinksInPath] isEqualToString:home]) continue;
+                if (!(wq_grant(path) && wq_stat(path, &st) && S_ISDIR(st.st_mode))) continue;
+                if ([wq_container_label(path) isEqualToString:bundleID]) { found = path; break; }
+            }
+            if (found) break;
+        }
+        if (found) wq_log(@"shortcut: %@ is not in the app database; found its container on disk", bundleID);
     }
     if (!found) {
         wq_log(@"shortcut: no data container for %@ (%@)", bundleID,
@@ -1175,6 +1195,51 @@ WQShortcutResult *wq_shortcut_clean_caches(NSString *bundleID)
         WQShortcutResult *result = [WQShortcutResult new];
         result.ok = YES;
         result.path = container;
+        result.bytes = freed;
+        return result;
+    });
+}
+
+WQShortcutResult *wq_shortcut_clean_all_caches(void)
+{
+    WQShortcutResult *refusal = wq_shortcut_refusal(YES);
+    if (refusal) return refusal;
+    return wq_shortcut_perform(@"clean the caches of all apps", WQShortcutGateDelete, ^WQShortcutResult *{
+        NSString *home = [NSHomeDirectory() stringByResolvingSymlinksInPath];
+        NSString *ownID = NSBundle.mainBundle.bundleIdentifier;
+        unsigned long long freed = 0;
+        NSUInteger cleaned = 0, skipped = 0, roots = 0;
+        // Every app and extension container on disk, as the Cache Cleaner
+        // finds them. One that can't be cleaned is left out, not the end of
+        // the action: a shortcut should not stop at the first odd app.
+        for (NSString *root in wq_shortcut_container_roots(YES)) {
+            NSArray<NSString *> *containers = wq_enumerate(root, 0, nil, nil);
+            if (!containers) {
+                wq_log(@"shortcut: clean all caches: %@ can't be listed", root);
+                continue;
+            }
+            roots++;
+            for (NSString *container in containers) { @autoreleasepool {
+                if ([[container stringByResolvingSymlinksInPath] isEqualToString:home]) continue;   // never WQ Files itself
+                struct stat st;
+                if (!(wq_grant(container) && wq_stat(container, &st) && S_ISDIR(st.st_mode))) { skipped++; continue; }
+                NSString *bundleID = wq_container_label(container);
+                if (!bundleID.length) { skipped++; continue; }
+                if ([bundleID isEqualToString:ownID]) continue;
+                BOOL allRemoved = YES;
+                for (NSString *relative in @[@"Library/Caches", @"tmp"]) {
+                    if (!wq_validate_container(container, bundleID, st.st_dev, st.st_ino, NULL)) { allRemoved = NO; break; }
+                    if (!wq_purge_contents([container stringByAppendingPathComponent:relative], &freed)) allRemoved = NO;
+                }
+                if (allRemoved) cleaned++;
+                else skipped++;
+            } }
+        }
+        if (!roots) return wq_shortcut_failure(WQLocalized(@"The app containers can't be listed on this device"));
+        wq_log(@"shortcut: clean all caches: %lu containers cleaned, %lu not or only partly, %llu bytes freed",
+               (unsigned long)cleaned, (unsigned long)skipped, freed);
+        WQShortcutResult *result = [WQShortcutResult new];
+        result.ok = YES;
         result.bytes = freed;
         return result;
     });

@@ -235,6 +235,21 @@ struct WQCleanCachesIntent: AppIntent {
     }
 }
 
+struct WQCleanAllCachesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Clean All App Caches"
+    static let description = IntentDescription(
+        "Clears Library/Caches and tmp of every app and app extension, like the Cache Cleaner, and gives the number of bytes freed. Apps that can't be cleaned are left out (see the Log in WQ Files). Needs Allow Shortcuts to Change Files and Allow Deleting in WQ Files.",
+        categoryName: "Apps")
+    static let openAppWhenRun = false
+
+    static var parameterSummary: some ParameterSummary { Summary("Clean the caches of all apps") }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> {
+        let result = try await wqRun { wq_shortcut_clean_all_caches() }
+        return .result(value: Int(clamping: result.bytes))
+    }
+}
+
 struct WQBackUpAppIntent: AppIntent {
     static let title: LocalizedStringResource = "Back Up App Data"
     static let description = IntentDescription(

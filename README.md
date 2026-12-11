@@ -323,6 +323,7 @@ builds a shortcut that cleans the apps you choose, by tap or every night.
 | New Folder | name, folder path | the new path |
 | Delete File or Folder | item path | nothing |
 | Clean App Caches | bundle ID of an app or extension | bytes freed |
+| Clean All App Caches | nothing (every app and extension) | bytes freed |
 | Back Up App Data | bundle ID of an app | the backup folder |
 | Back Up App Group | identifier of an App Group | the backup folder |
 | List App Backups | bundle ID of an app, or identifier of an App Group | the backup folders, newest first |
@@ -333,8 +334,8 @@ builds a shortcut that cleans the apps you choose, by tap or every night.
   group identifiers from **Copy Identifier** in Apps → App Groups….
 - **List Folder**, **Get File** and **List App Backups** need **Settings →
   Allow Shortcuts to Read Files**. Every other action needs **Settings → Allow
-  Shortcuts to Change Files**; Delete and Clean App Caches also need **Allow
-  Deleting**. **Copy** and **Move** need both switches, because they can take a
+  Shortcuts to Change Files**; Delete, Clean App Caches and Clean All App
+  Caches also need **Allow Deleting**. **Copy** and **Move** need both switches, because they can take a
   file out of an app's data. Both switches are off until you turn them on.
 - No changing action works inside WQ Files' own container, except its
   Documents folder, where the backups are.

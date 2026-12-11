@@ -1302,3 +1302,7 @@
 "Replace Existing Files is off. Reload the page." = "‘기존 파일 대치’이(가) 꺼져 있습니다. 페이지를 새로 고치십시오.";
 "Drop files here or use Upload Files. A file with the same name is replaced; the old one is kept in File Backups on the device." = "여기에 파일을 놓거나 ‘파일 업로드’을(를) 사용하십시오. 같은 이름의 파일은 대치되며, 이전 파일은 기기의 ‘파일 백업’에 보관됩니다.";
 "Allow Uploads: the browser can add files to this folder and its subfolders. Replace Existing Files is on: an upload replaces the file with the same name, and the old file is kept in File Backups. Folders are never replaced, and nothing is deleted." = "업로드 허용: 브라우저가 이 폴더와 하위 폴더에 파일을 추가할 수 있습니다. ‘기존 파일 대치’이(가) 켜져 있습니다: 업로드한 파일이 같은 이름의 파일을 대치하고, 이전 파일은 ‘파일 백업’에 보관됩니다. 폴더는 대치되지 않으며 아무것도 삭제되지 않습니다.";
+"The app containers can't be listed on this device" = "이 기기에서는 앱 컨테이너 목록을 가져올 수 없습니다";
+"Clean All App Caches" = "모든 앱 캐시 비우기";
+"Clean the caches of all apps" = "모든 앱의 캐시 비우기";
+"Clears Library/Caches and tmp of every app and app extension, like the Cache Cleaner, and gives the number of bytes freed. Apps that can't be cleaned are left out (see the Log in WQ Files). Needs Allow Shortcuts to Change Files and Allow Deleting in WQ Files." = "모든 앱과 앱 확장 프로그램의 Library/Caches 및 tmp를 비우고 확보한 바이트 수를 반환합니다. 비울 수 없는 앱은 건너뜁니다(로그 참조). WQ Files 설정에서 ‘단축어가 파일을 변경하도록 허용’ 및 ‘삭제 허용’을 켜야 합니다.";

@@ -1298,3 +1298,7 @@
 "Replace Existing Files is off. Reload the page." = "「既存のファイルを置き換える」はオフです。ページを再読み込みしてください。";
 "Drop files here or use Upload Files. A file with the same name is replaced; the old one is kept in File Backups on the device." = "ここにファイルをドロップするか「ファイルをアップロード」を使ってください。同じ名前のファイルは置き換えられ、古いファイルはデバイスの「ファイルのバックアップ」に保持されます。";
 "Allow Uploads: the browser can add files to this folder and its subfolders. Replace Existing Files is on: an upload replaces the file with the same name, and the old file is kept in File Backups. Folders are never replaced, and nothing is deleted." = "アップロードを許可：ブラウザはこのフォルダとそのサブフォルダにファイルを追加できます。「既存のファイルを置き換える」がオンです：アップロードは同じ名前のファイルを置き換え、古いファイルは「ファイルのバックアップ」に保持されます。フォルダが置き換えられることはなく、何も削除されません。";
+"The app containers can't be listed on this device" = "このデバイスではアプリのコンテナを一覧表示できません";
+"Clean All App Caches" = "すべてのアプリのキャッシュを消去";
+"Clean the caches of all apps" = "すべてのアプリのキャッシュを消去";
+"Clears Library/Caches and tmp of every app and app extension, like the Cache Cleaner, and gives the number of bytes freed. Apps that can't be cleaned are left out (see the Log in WQ Files). Needs Allow Shortcuts to Change Files and Allow Deleting in WQ Files." = "すべてのアプリと App 拡張機能の Library/Caches と tmp を消去し、解放したバイト数を返します。消去できないアプリはスキップされます（ログを参照）。WQ Filesの設定で「ショートカットによるファイルの変更を許可」と「削除を許可」をオンにする必要があります。";

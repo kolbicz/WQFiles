@@ -1302,3 +1302,7 @@
 "Replace Existing Files is off. Reload the page." = "“แทนที่ไฟล์ที่มีอยู่” ปิดอยู่ โปรดโหลดหน้านี้ใหม่";
 "Drop files here or use Upload Files. A file with the same name is replaced; the old one is kept in File Backups on the device." = "วางไฟล์ที่นี่หรือใช้ “อัปโหลดไฟล์” ไฟล์ที่มีชื่อเดียวกันจะถูกแทนที่ ไฟล์เก่าจะเก็บไว้ใน “ข้อมูลสำรองไฟล์” บนอุปกรณ์";
 "Allow Uploads: the browser can add files to this folder and its subfolders. Replace Existing Files is on: an upload replaces the file with the same name, and the old file is kept in File Backups. Folders are never replaced, and nothing is deleted." = "อนุญาตการอัปโหลด: เบราว์เซอร์สามารถเพิ่มไฟล์ลงในโฟลเดอร์นี้และโฟลเดอร์ย่อยได้ “แทนที่ไฟล์ที่มีอยู่” เปิดอยู่: ไฟล์ที่อัปโหลดจะแทนที่ไฟล์ที่มีชื่อเดียวกัน และไฟล์เก่าจะเก็บไว้ใน “ข้อมูลสำรองไฟล์” โฟลเดอร์จะไม่ถูกแทนที่ และไม่มีสิ่งใดถูกลบ";
+"The app containers can't be listed on this device" = "ไม่สามารถแสดงรายการคอนเทนเนอร์ของแอปบนอุปกรณ์นี้ได้";
+"Clean All App Caches" = "ล้างแคชของทุกแอป";
+"Clean the caches of all apps" = "ล้างแคชของทุกแอป";
+"Clears Library/Caches and tmp of every app and app extension, like the Cache Cleaner, and gives the number of bytes freed. Apps that can't be cleaned are left out (see the Log in WQ Files). Needs Allow Shortcuts to Change Files and Allow Deleting in WQ Files." = "ล้าง Library/Caches และ tmp ของทุกแอปและส่วนขยายแอป และส่งคืนจำนวนไบต์ที่ได้คืน แอปที่ล้างไม่ได้จะถูกข้าม (ดูบันทึก) ต้องเปิด “อนุญาตให้คำสั่งลัดเปลี่ยนแปลงไฟล์” และ “อนุญาตให้ลบ” ในการตั้งค่า WQ Files";
