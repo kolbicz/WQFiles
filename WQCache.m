@@ -984,46 +984,52 @@ static NSString *WQCacheSelectionKey(WQCacheItem *item)
         }
         if (cancellation.isCancelled) return;
         unsigned long long crash = 0;
-        // The first crash log folder that exists. worse_query reaches these on
-        // iOS 27; where none can be reached (iOS 26) or none exists, the
-        // section is left out instead of reported as limited.
+        // The first crash log folder that exists and opens. worse_query
+        // reaches these on most of iOS 27; where none can be reached (iOS 26)
+        // or none exists, the section is left out instead of reported as
+        // limited. A folder that exists but doesn't open (mobile's
+        // Library/Logs is EPERM even with a token on iOS 27.0.1 and 27.2.1)
+        // doesn't end the search: the osanalytics group is tried next.
         NSString *crashPath = nil;
-        BOOL crashBlocked = NO;
+        BOOL crashBlocked = NO, crashUnreadable = NO, safeCrashPath = NO;
         for (NSString *candidate in WQCacheCrashLogCandidates()) {
             struct stat cst;
             if (lstat(candidate.fileSystemRepresentation, &cst) != 0 && (errno == EPERM || errno == EACCES)) wq_grant(candidate);
-            if (lstat(candidate.fileSystemRepresentation, &cst) == 0) { crashPath = candidate; break; }
-            if (errno != ENOENT && errno != ENOTDIR) crashBlocked = YES;
-        }
-        BOOL crashReachable = crashPath != nil;
-        if (!crashPath) wq_log(@"cache scan: no crash log folder %@", crashBlocked ? @"could be reached" : @"exists");
-        BOOL safeCrashPath = crashReachable && WQCacheCrashPathIsSafe(crashPath);
-        // The path check reads every ancestor, which can need the folder's
-        // sandbox token first.
-        if (crashReachable && !safeCrashPath && wq_grant(crashPath))
-            safeCrashPath = WQCacheCrashPathIsSafe(crashPath);
-        if (crashReachable && !safeCrashPath)
-            wq_log(@"cache scan: Crash Logs path check failed: %@", WQCacheCrashPathProblem(crashPath));
-        // The folder must also open for reading. On iOS 27.0.1 worse_query
-        // doesn't reach mobile's Library/Logs (EPERM even with a token): then
-        // WQ Files can neither measure nor clean it, and the section is left
-        // out instead of showing as "can't be fully measured" on every scan.
-        if (safeCrashPath) {
-            int fd = open(crashPath.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (lstat(candidate.fileSystemRepresentation, &cst) != 0) {
+                if (errno != ENOENT && errno != ENOTDIR) crashBlocked = YES;
+                continue;
+            }
+            // The path check reads every ancestor, which can need the
+            // folder's sandbox token first.
+            BOOL safe = WQCacheCrashPathIsSafe(candidate) || (wq_grant(candidate) && WQCacheCrashPathIsSafe(candidate));
+            if (!safe) {
+                // Kept as a limited row only if nothing better turns up.
+                wq_log(@"cache scan: Crash Logs path check failed: %@", WQCacheCrashPathProblem(candidate));
+                if (!crashPath) crashPath = candidate;
+                continue;
+            }
+            int fd = open(candidate.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             int err = fd < 0 ? errno : 0;
             // errno is kept from the open itself: a failed grant leaves its
             // own (it logged ENOENT for a folder that exists).
-            if (fd < 0 && (err == EPERM || err == EACCES) && wq_grant(crashPath)) {
-                fd = open(crashPath.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (fd < 0 && (err == EPERM || err == EACCES) && wq_grant(candidate)) {
+                fd = open(candidate.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
                 if (fd < 0) err = errno;
             }
-            if (fd >= 0) close(fd);
-            else {
-                wq_log(@"cache scan: Crash Logs can't be read on this device (%@: %s, errno %d); left out",
-                       crashPath, strerror(err), err);
-                crashReachable = NO;
+            if (fd < 0) {
+                wq_log(@"cache scan: Crash Logs can't be read at %@ (%s, errno %d)", candidate, strerror(err), err);
+                crashUnreadable = YES;
+                continue;
             }
+            close(fd);
+            crashPath = candidate;
+            safeCrashPath = YES;
+            break;
         }
+        BOOL crashReachable = crashPath != nil;
+        if (safeCrashPath) wq_log(@"cache scan: Crash Logs from %@", crashPath);
+        else if (!crashPath && crashUnreadable) wq_log(@"cache scan: Crash Logs can't be read on this device; left out");
+        else if (!crashPath) wq_log(@"cache scan: no crash log folder %@", crashBlocked ? @"could be reached" : @"exists");
         WQCacheMeasurementState crashState = !crashReachable ? WQCacheMeasurementMissing
             : safeCrashPath ? WQCacheMeasureDirectory(crashPath, taskID, cancellation, &crash)
                             : WQCacheMeasurementLimited;
