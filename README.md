@@ -117,8 +117,9 @@ app unable to open any other app's folder. The Log says so once on startup.
 hotd0g works by connecting to Siri Shortcuts' XPC service, which resolves a
 bookmark without the access check its siblings have. A development-signed
 build (`get-task-allow`) gets that service without the Siri entitlement: a
-build with neither Siri nor an App Group, signed with a paid team's
-development profile, listed every app on iPadOS 27.0.1. Signatures without
+build with neither Siri nor an App Group listed every app on iPadOS 27.0.1,
+both with a paid team's development profile and with a free Apple ID
+certificate. Signatures without
 either are interrupted with XPC error 4097. WQ Files shows which one it has in
 **Settings → Troubleshooting → hotd0g Local Setup** and in the Log
 (`siri=1` or `dev=1`).
@@ -704,8 +705,9 @@ of **Log** shows the group it got, or "No App Group" when it got none.
   automatically. This is the easiest way. Impactor runs on macOS, Windows and
   Linux; it's confirmed to work with a paid developer account. **Sideloadly**
   works with a paid developer account (tested). With a free Apple ID it may
-  not add the App Group; if the Log says "No App Group", use one of the tools
-  above.
+  not add the App Group; WQ Files then uses hotd0g instead (tested with a
+  free certificate on iPadOS 27.0.1), or use one of the tools above to get
+  worse_query.
 - **Feather, ESign and similar tools with a certificate (.p12) and a
   provisioning profile:** the profile has to contain an App Group. Wildcard
   profiles (App ID `*`), which most certificate sellers provide, can't contain
@@ -723,10 +725,9 @@ hotd0g needs one of two things in the signature:
 
 - **A development signature** (`get-task-allow`), as Xcode and development
   provisioning profiles produce. No extra entitlement is needed: this was
-  tested with a paid team's development profile on iPadOS 27.0.1, with neither
-  Siri nor an App Group. Free Apple ID signatures (AltStore, SideStore,
-  Sideloadly) are development signatures too, but haven't been confirmed yet.
-  The Log shows `dev=1`.
+  tested on iPadOS 27.0.1 with neither Siri nor an App Group, both with a paid
+  team's development profile and with a free Apple ID certificate. AltStore,
+  SideStore and Sideloadly sign this way. The Log shows `dev=1`.
 - **`com.apple.developer.siri`** in **both** the app signature and the
   provisioning profile, for distribution certificates (Feather, ESign and
   similar), which aren't development signatures. A profile that allows Siri is

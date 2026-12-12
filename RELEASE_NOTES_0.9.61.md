@@ -11,7 +11,7 @@ hotd0g needs less than 0.9.60 said: a development signature is enough, without t
 
 ## Changed
 
-- **No Siri entitlement needed with a development signature:** hotd0g also works with `get-task-allow`, which development profiles give. A build with neither Siri nor an App Group, signed with a development profile, listed every app on iPadOS 27.0.1. Distribution certificates (Feather, ESign and similar) still need `com.apple.developer.siri`. 0.9.60's notes said Siri was always required.
+- **No Siri entitlement needed with a development signature:** hotd0g also works with `get-task-allow`, which development profiles give. A build with neither Siri nor an App Group listed every app on iPadOS 27.0.1, signed with a paid development profile and with a free Apple ID certificate. Distribution certificates (Feather, ESign and similar) still need `com.apple.developer.siri`. 0.9.60's notes said Siri was always required.
 - **No App Group: hotd0g instead:** on iOS 26/27 the startup check failed without an App Group, although the access code already used hotd0g then. It now tries hotd0g and shows App Group as skipped when hotd0g connects (unless **Access Route** is **worse_query only**).
 - **Choose Icon has a Search button:** without results, a **Search the App Store** row runs the search, instead of only the keyboard's Search key.
 - **Quieter Log:** hotd0g logs the first granted folder and then a count every 500, instead of one line per folder (1,430 of 1,462 lines on one iPad).
