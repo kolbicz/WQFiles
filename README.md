@@ -7,11 +7,12 @@ escapes: no jailbreak and no kernel exploit. See [Access routes](#access-routes)
 
 > [!WARNING]
 > **Apple patched worse_query in iOS 27.3 beta 2** (build 24C5049d). WQ Files
-> falls back to hotd0g there and on iOS 16/17/18. hotd0g needs a Siri-enabled
-> signature (`com.apple.developer.siri`); on iOS 18 and iOS 27 it also needs a
-> FileProvider carrier (iOS 16/17 don't). Without them WQ Files still opens its
-> own folders but not other apps' data. See
-> [Signing: hotd0g](#signing-hotd0g-ios-161718).
+> falls back to hotd0g there, on iOS 16/17/18, and wherever the signature has
+> no App Group. hotd0g needs a development signature (`get-task-allow`, as
+> development profiles give) or the Siri entitlement (`com.apple.developer.siri`);
+> on iOS 18 and iOS 27 it also needs a FileProvider carrier (iOS 16/17 don't).
+> Without them WQ Files still opens its own folders but not other apps' data.
+> See [Signing: hotd0g](#signing-hotd0g-ios-161718).
 
 <p align="center"><img src="screenshots/ipad-home.webp" width="520" alt="WQ Files home screen on iPad"></p>
 
@@ -33,7 +34,7 @@ be listed directly after hotd0g grants them, so App Data, Extension Data,
 Internal Daemons and App Groups appear without the hours-long
 "Scan all files?" pass. App names come from the LaunchServices database, which
 hotd0g can read on these releases. This support is experimental: it needs a
-Siri-enabled signature (and, on iOS 18, a FileProvider carrier; iOS 16/17
+development or Siri-enabled signature (and, on iOS 18, a FileProvider carrier; iOS 16/17
 reach the folders without one), and is not yet validated on every iOS 16/17/18
 build. iOS 15 and older are not supported.
 
@@ -90,7 +91,7 @@ window; later scans only check new files.
 
 With hotd0g (iOS 16/17/18, and patched iOS 27.3+) the parents are ordinary
 folders once granted, so they are listed directly and no full scan is asked
-for. If hotd0g can't reach them (missing carrier or Siri signature), WQ Files
+for. If hotd0g can't reach them (missing carrier, or a signature that is neither development nor Siri-enabled), WQ Files
 says why in the Log and in the Apps screen instead of starting a scan that
 could not open what it found.
 
@@ -103,7 +104,7 @@ used; the Log shows the choice.
 | Route | Works on | Needs |
 |---|---|---|
 | **worse_query** (default where available) | iOS 26.0–26.7.3, iOS 27.0–27.3 beta 1 | An App Group entitlement |
-| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | `com.apple.developer.siri` in the signature. A FileProvider carrier on iOS 18 and iOS 27 (iOS 16/17 need none); where worse_query works, the carrier is optional and only speeds up listing |
+| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | A development signature (`get-task-allow`) or `com.apple.developer.siri`. A FileProvider carrier on iOS 18 and iOS 27 (iOS 16/17 need none); where worse_query works, the carrier is optional and only speeds up listing |
 
 **Automatic** uses worse_query where it works and falls back to hotd0g.
 **Prefer hotd0g** tries hotd0g first. **worse_query only** disables hotd0g.
@@ -114,11 +115,13 @@ Automatic): worse_query does not exist there, so honoring it would leave the
 app unable to open any other app's folder. The Log says so once on startup.
 
 hotd0g works by connecting to Siri Shortcuts' XPC service, which resolves a
-bookmark without the access check its siblings have. Most signatures do not
-get that service: a free AltStore/SideStore certificate, for example, is
-interrupted with XPC error 4097. WQ Files checks the entitlement and says so in
+bookmark without the access check its siblings have. A development-signed
+build (`get-task-allow`) gets that service without the Siri entitlement: a
+build with neither Siri nor an App Group, signed with a paid team's
+development profile, listed every app on iPadOS 27.0.1. Signatures without
+either are interrupted with XPC error 4097. WQ Files shows which one it has in
 **Settings → Troubleshooting → hotd0g Local Setup** and in the Log
-(`siri=0 dev=0`). A development-signed build may also work (`dev=1`).
+(`siri=1` or `dev=1`).
 
 ### What hotd0g reaches
 
@@ -145,7 +148,8 @@ is under the mobile home; it cannot climb past `/private/var/mobile` into
 **App icons therefore cannot come from the app bundles here.** WQ Files tries
 the system's icon API and LaunchServices' `iconDataForVariant:` first, then
 the bundle; on releases that refuse those, use **App Store Icons** for App
-Store apps and **Choose Icon** for sideloaded ones. The system icon cache under
+Store apps and **Choose Icon** (an App Store app, or an image from Photos or
+Files) for the rest. The system icon cache under
 `/private/var/containers/Shared/SystemGroup/.../com.apple.IconsCache` is outside
 hotd0g's reach.
 
@@ -380,6 +384,13 @@ then the US store. This sends the bundle IDs of your apps and your region to
 Apple. Icons are kept as small PNGs (a few KB each) and not backed up.
 Sideloaded or removed apps keep the placeholder and are asked for again after
 a week. Turning the setting off deletes the downloaded icons.
+
+**Choose Icon…** (touch and hold an app in **Apps**) sets an app's icon by
+hand: search the App Store by name (type it, then **Search the App Store**) and
+pick an app, or use **From Photos** or **From Files** for an image of your own.
+An own image is cropped to its centered square and kept on the device as a
+256 × 256 PNG; nothing is sent for it. A chosen icon wins over every other
+source, stays when App Store Icons is turned off, and **Reset Icon** removes it.
 
 ## Shortcuts
 
@@ -623,12 +634,11 @@ and only change what you understand.
   is attempted: the Log says `enumerate …: worse_query is unavailable and
   hotd0g can't list it` and the Apps screen points to **hotd0g Local Setup**.
 - **hotd0g Local Setup says "Needs a Siri-enabled signature"**: the signature
-  (and the provisioning profile) lack `com.apple.developer.siri`. The kernel
-  then interrupts the VoiceShortcuts XPC connection with
-  `NSCocoaErrorDomain 4097`; no folder outside the app opens. Re-sign as
-  described in [Signing: hotd0g](#signing-hotd0g-ios-161718). The Log line
-  `hotdog: VoiceShortcuts XPC … [siri=0 dev=0 …]` confirms it. A development
-  signature (`dev=1`) can sometimes use the service even without Siri.
+  is neither a development signature (`get-task-allow`) nor has
+  `com.apple.developer.siri`. The VoiceShortcuts XPC connection is then
+  interrupted with `NSCocoaErrorDomain 4097`; no folder outside the app opens.
+  Re-sign as described in [Signing: hotd0g](#signing-hotd0g-ios-161718). The
+  Log line `hotdog: VoiceShortcuts XPC … [siri=0 dev=0 …]` confirms it.
 - **hotd0g says a carrier is missing**: a carrier is needed only on iOS 18 and
   iOS 27; on iOS 16/17 hotd0g reaches the folders without one. Where it is
   needed and iCloud Drive is on, hotd0g uses the `Mobile Documents` /
@@ -680,8 +690,12 @@ Or download `WQFiles.ipa` from [Releases](https://github.com/kolbicz/WQFiles/rel
 
 ## Signing: the App Group
 
-WQ Files needs an **App Group** to work: worse_query asks for access through
-your app's group container. Whatever signs the IPA must give it one. The app
+On iOS 26 and 27 (before 27.3 beta 2) WQ Files uses an **App Group**:
+worse_query asks for access through your app's group container. Without one,
+WQ Files falls back to hotd0g (the startup check then shows App Group as
+skipped), which needs the signature described in
+[Signing: hotd0g](#signing-hotd0g-ios-161718). With neither, other apps'
+folders stay closed. Give it an App Group where you can: The app
 uses whichever group it receives, so the group name doesn't matter. The top
 of **Log** shows the group it got, or "No App Group" when it got none.
 
@@ -705,10 +719,20 @@ of **Log** shows the group it got, or "No App Group" when it got none.
 
 ### Signing: hotd0g (iOS 16/17/18)
 
-hotd0g needs `com.apple.developer.siri` in **both** the app signature and the
-provisioning profile. A profile that allows Siri is not enough: the signer must
-also put the entitlement into the app. Most free Apple ID certificates do not
-have it; a paid certificate or a development profile may.
+hotd0g needs one of two things in the signature:
+
+- **A development signature** (`get-task-allow`), as Xcode and development
+  provisioning profiles produce. No extra entitlement is needed: this was
+  tested with a paid team's development profile on iPadOS 27.0.1, with neither
+  Siri nor an App Group. Free Apple ID signatures (AltStore, SideStore,
+  Sideloadly) are development signatures too, but haven't been confirmed yet.
+  The Log shows `dev=1`.
+- **`com.apple.developer.siri`** in **both** the app signature and the
+  provisioning profile, for distribution certificates (Feather, ESign and
+  similar), which aren't development signatures. A profile that allows Siri is
+  not enough: the signer must also put the entitlement into the app.
+
+For the Siri route:
 
 1. Check the profile:
    `security cms -D -i certificate.mobileprovision | grep -A2 com.apple.developer.siri`
@@ -718,8 +742,8 @@ have it; a paid certificate or a development profile may.
    **Custom Entitlements** options (SideStore, ESign, Feather and similar
    support this). Keep the Bundle ID matched to the profile.
 3. Install, then open **Settings → Log**. The hotd0g line shows
-   `siri=1` when the signature has it. If it shows `siri=0` or XPC `4097`,
-   the signing step did not apply the entitlement.
+   `siri=1` when the signature has it. If it shows `siri=0 dev=0` or XPC
+   `4097`, the signing step did not apply the entitlement.
 4. Carrier: needed on iOS 18 and iOS 27; iOS 16/17 reach the folders without
    one. With iCloud Drive on, hotd0g finds the bookmark itself. Otherwise open
    **Settings → Troubleshooting → hotd0g Local Setup** and choose any folder
@@ -731,17 +755,18 @@ Building locally:
 `WQ_ENTITLEMENTS=entitlements-hotd0g.plist ./build.sh` signs the IPA with the
 App Group and Siri entitlements. A sideloader still has to keep them and use a
 profile that authorizes them. Without Siri, leave the default
-`entitlements.plist`: WQ Files still builds and works through worse_query on
-iOS 26/27, and says clearly on iOS 16/17/18 that hotd0g is unavailable.
+`entitlements.plist`: WQ Files still builds, works through worse_query on
+iOS 26/27, and uses hotd0g wherever the installed signature is a development
+one.
 
 ## Build and signing
 
 `./build.sh` compiles an arm64 binary and ad-hoc signs it with an App Group
-entitlement (`group.cz.kolbi.wqfiles`). The technique needs an App Group, so
-re-sign with a tool that keeps one; the app uses whichever group it actually
+entitlement (`group.cz.kolbi.wqfiles`). worse_query needs an App Group, so
+re-sign with a tool that keeps one (without it, WQ Files falls back to hotd0g); the app uses whichever group it actually
 receives and shows it at the top of the **Log**. If it reports "No App Group",
 the signer dropped it. Set `WQ_ENTITLEMENTS=entitlements-hotd0g.plist` to
-include the Siri entitlement needed by hotd0g (see above).
+include the Siri entitlement hotd0g needs with non-development signatures (see above).
 
 The Shortcuts actions are App Intents, which exist in Swift only:
 `WQShortcuts.swift` is compiled with `swiftc`, and Xcode's
