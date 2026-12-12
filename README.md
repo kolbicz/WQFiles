@@ -38,9 +38,11 @@ on iOS 18, a FileProvider carrier (iOS 16/17
 reach the folders without one). It was tested with a free certificate on
 iOS 16, 17 and 18; on iOS 16 and 17 apps also show their own icons.
 
-**iOS 15:** supported the same way, but not tested on a device yet. The
-Shortcuts actions need iOS 16, so they are missing there; everything else is
-the same as on iOS 16. On iOS 15 the editors (text, plist, hex, SQLite) show
+**iOS 15:** supported the same way; hotd0g was tested on an iPad (iPad5,3)
+with iOS 15.8.8. lsd keeps the app database under `/private/var/containers`
+there, out of hotd0g's reach, so app names come from LaunchServices itself
+instead. The Shortcuts actions need iOS 16, so they are missing there;
+everything else is the same as on iOS 16. On iOS 15 the editors (text, plist, hex, SQLite) show
 their own Back button so they can ask about unsaved changes; swiping back
 doesn't ask. iOS 14 and older are not supported.
 

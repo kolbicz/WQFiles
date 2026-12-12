@@ -25,6 +25,7 @@ WQ_DEFINE_LOCK(wq_ls_summary_lock)
 #import <stdlib.h>
 #import <string.h>
 #import <sys/stat.h>
+#import <objc/message.h>
 
 #pragma mark - App names from the LaunchServices database
 
@@ -1580,11 +1581,44 @@ static NSString *wq_present_name(NSString *bundleID, NSString *name)
     return [bundleID hasPrefix:@"com.apple."] ? WQVerbatim(WQLocalized(name)) : WQVerbatim(name);
 }
 
+// iOS 15: lsd keeps its database under /private/var/containers, which hotd0g
+// doesn't reach, so the store is never found. LaunchServices still answers
+// -[LSApplicationProxy localizedName] per id (the same proxy hands out
+// icons), so names come from there. Private API: every call is guarded, and
+// answers (misses too) are cached. Used only while no store was found.
+static NSString *wq_ls_proxy_name_locked(NSString *bundleID)
+{
+    static NSMutableDictionary<NSString *, id> *cache;
+    static NSUInteger answered;
+    if (!cache) cache = [NSMutableDictionary new];
+    id cached = cache[bundleID];
+    if (cached) return cached == NSNull.null ? nil : cached;
+    NSString *name = nil;
+    Class cls = NSClassFromString(@"LSApplicationProxy");
+    SEL factory = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    SEL nameSel = NSSelectorFromString(@"localizedName");
+    if (cls && [cls respondsToSelector:factory]) {
+        @try {
+            id proxy = ((id (*)(id, SEL, id))objc_msgSend)(cls, factory, bundleID);
+            id value = [proxy respondsToSelector:nameSel] ? ((id (*)(id, SEL))objc_msgSend)(proxy, nameSel) : nil;
+            if ([value isKindOfClass:NSString.class] && [value length] && ![value isEqualToString:bundleID])
+                name = wq_safe_name(value);
+        } @catch (NSException *__unused exception) {
+            name = nil;
+        }
+    }
+    cache[bundleID] = name.length ? name : NSNull.null;
+    if (name.length && answered++ == 0)
+        wq_log(@"names: no LaunchServices database; names come from LaunchServices itself (first: %@ = %@)", bundleID, name);
+    return name.length ? name : nil;
+}
+
 NSString *wq_display_name(NSString *bundleID)
 {
     if (!bundleID) return nil;
     @synchronized (wq_ls_lock()) {
         NSString *name = wq_known_name_locked(bundleID);
+        if (!name && !gLSStorePath.length) name = wq_ls_proxy_name_locked(bundleID);
         if (name) return wq_present_name(bundleID, name);
         // Unknown id: use the closest parent app (com.apple.news.widget -> News).
         NSArray *parts = [bundleID componentsSeparatedByString:@"."];
