@@ -427,9 +427,18 @@ BOOL wq_store_icons_enabled(void)
     return [NSUserDefaults.standardUserDefaults boolForKey:WQStoreIconsPref];
 }
 
+static NSCache<NSString *, UIImage *> *wq_icon_cache(void);
+
 static void wq_store_announce(NSArray<NSString *> *_Nullable ids)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Drop the old icons before anyone hears of the change: a list that
+        // observes the notification reloads its rows at once, and the order
+        // observers run in isn't ours to choose. (A cache observer registered
+        // after the Apps list kept the old icon on screen until a relaunch.)
+        NSCache *cache = wq_icon_cache();
+        if (ids) for (NSString *bid in ids) [cache removeObjectForKey:bid];
+        else [cache removeAllObjects];
         [NSNotificationCenter.defaultCenter postNotificationName:WQStoreIconsChangedNotification object:nil
                                                         userInfo:ids ? @{ @"ids": ids } : nil];
     });
@@ -869,24 +878,22 @@ static UIImage *wq_app_icon_found(NSString *bundleID, BOOL *found);
 
 UIImage *wq_app_icon(NSString *bundleID) { return wq_app_icon_found(bundleID, NULL); }
 
+// Bundle id -> the rounded icon (or tile) shown in lists. wq_store_announce
+// empties the entries that changed before it tells the lists.
+static NSCache<NSString *, UIImage *> *wq_icon_cache(void)
+{
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    return cache;
+}
+
 // *found: a real icon (not the neutral tile) is now in the cache.
 static UIImage *wq_app_icon_found(NSString *bundleID, BOOL *found)
 {
     if (found) *found = NO;
     if (!bundleID.length) return nil;
-    static NSCache *cache;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        cache = [NSCache new];
-        // App Store icons arrived (or the setting changed): drop the tiles.
-        [NSNotificationCenter.defaultCenter addObserverForName:WQStoreIconsChangedNotification object:nil queue:nil
-                                                    usingBlock:^(NSNotification *note) {
-            NSArray *ids = note.userInfo[@"ids"];
-            if (note.userInfo[@"warmed"]) return;   // the cache was just filled for these
-            if (![ids isKindOfClass:NSArray.class]) { [cache removeAllObjects]; return; }
-            for (NSString *bid in ids) [cache removeObjectForKey:bid];
-        }];
-    });
+    NSCache *cache = wq_icon_cache();
     UIImage *cached = [cache objectForKey:bundleID];
     if (cached) return cached;
     // The bundle fallback reads files and may ask for access: never on the
