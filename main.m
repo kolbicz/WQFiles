@@ -7034,16 +7034,28 @@ static void wq_choose_access_route(UIViewController *host, UIView *source, void 
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 UIViewController *top = wq_top_view_controller();
                 if (!top) return;
-                if (!wq_hotdog_has_carrier()) {
-                    wq_setup_hotdog_carrier(top, nil, done);
-                } else if (r == WQAccessRoutePreferHotdog) {
-                    wq_test_hotdog_carrier(top, ^(BOOL ok, NSUInteger count, NSString *status) {
-                        UIViewController *presenter = wq_top_view_controller();
-                        if (!presenter) return;
-                        if (ok) wq_alert(presenter, @"hotd0g Works", [NSString stringWithFormat:@"Listed %lu app folders through hotd0g.", (unsigned long)count]);
-                        else wq_alert(presenter, @"hotd0g Can't Connect", [NSString stringWithFormat:@"%@\n\nSee Log for details. A build signed without com.apple.developer.siri (XPC 4097) cannot use hotd0g.", status]);
-                    });
-                }
+                // Test first: the automatic carrier (iCloud Drive) or, on iOS
+                // 16/17, no carrier at all may be enough. The folder picker is
+                // forced only where hotd0g is the ONLY route (worse_query
+                // unavailable). Where worse_query works, hotd0g is just a
+                // speed-up, so a missing carrier silently keeps worse_query's
+                // listing instead of nagging for a folder.
+                BOOL essential = !wq_worse_query_available();
+                wq_test_hotdog_carrier(top, ^(BOOL ok, NSUInteger count, NSString *status) {
+                    UIViewController *presenter = wq_top_view_controller();
+                    if (!presenter) return;
+                    if (ok) {
+                        wq_alert(presenter, @"hotd0g Works", [NSString stringWithFormat:@"Listed %lu app folders through hotd0g.", (unsigned long)count]);
+                    } else if (essential && !wq_hotdog_has_carrier()) {
+                        wq_setup_hotdog_carrier(presenter, nil, done);
+                    } else if (essential) {
+                        wq_alert(presenter, @"hotd0g Can't Connect", [NSString stringWithFormat:@"%@\n\nSee Log for details. A build signed without com.apple.developer.siri (XPC 4097) cannot use hotd0g.", status]);
+                    } else {
+                        // worse_query still provides access; don't ask for a folder.
+                        wq_alert(presenter, @"Using worse_query",
+                            @"hotd0g couldn't list the folders without a carrier, so WQ Files keeps using worse_query, which already works here. For the faster direct listing, set up a folder in hotd0g Local Setup.");
+                    }
+                });
             });
         }]];
     }

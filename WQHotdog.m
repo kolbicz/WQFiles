@@ -727,6 +727,10 @@ BOOL wq_hotdog_has_carrier(void)
     if (ready) return YES;
     NSData *saved = [NSUserDefaults.standardUserDefaults dataForKey:kWQHotdogCarrierPref];
     if (wq_hd_carrier_from_bookmark(saved, NULL, NULL)) return YES;
+    // WQ Files' own Documents folder (shared in Files under On My iPhone).
+    NSString *ownDocs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSData *ownBM = nil;
+    if (ownDocs.length && wq_hd_bookmark_for(ownDocs, &ownBM, NULL) && wq_hd_carrier_from_bookmark(ownBM, NULL, NULL)) return YES;
     // A cheap look at the automatic sources: bookmark creation only, no XPC.
     // With iCloud Drive on, the Mobile Documents bookmark itself, or the
     // CloudDocs folder inside it, carries a FileProvider identifier even when
