@@ -15,6 +15,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Log shared with the UI.
 void wq_log(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+// Which sandbox-escape primitive wq_grant uses (Settings → Troubleshooting).
+typedef NS_ENUM(NSInteger, WQAccessRoute) {
+    WQAccessRouteAuto = 0,            // worse_query, then hotd0g if it refuses
+    WQAccessRoutePreferHotdog = 1,    // hotd0g first, worse_query as fallback
+    WQAccessRouteWorseQueryOnly = 2,  // worse_query only, never hotd0g
+};
+WQAccessRoute wq_access_route(void);
+void wq_set_access_route(WQAccessRoute route);
 NSString *wq_log_text(void);
 
 // Picks the app group the signer actually gave us. Nil when there is none.

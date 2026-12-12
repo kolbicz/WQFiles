@@ -17,6 +17,7 @@
 #import "WQCore.h"
 #import "WQAccessSafety.h"
 #import "WQLocalization.h"
+#import "WQHotdog.h"
 #import <dlfcn.h>
 #import <objc/message.h>
 #import <dirent.h>
@@ -544,6 +545,22 @@ static BOOL wq_grant_opens(NSString *path)
 
 static BOOL wq_grant_unchecked(NSString *path);
 
+static NSString *const kWQAccessRoutePref = @"WQAccessRoute";
+
+WQAccessRoute wq_access_route(void)
+{
+    NSInteger v = [NSUserDefaults.standardUserDefaults integerForKey:kWQAccessRoutePref];
+    if (v < WQAccessRouteAuto || v > WQAccessRouteWorseQueryOnly) return WQAccessRouteAuto;
+    return (WQAccessRoute)v;
+}
+
+void wq_set_access_route(WQAccessRoute route)
+{
+    [NSUserDefaults.standardUserDefaults setInteger:route forKey:kWQAccessRoutePref];
+    wq_log(@"grant: access route set to %@", route == WQAccessRoutePreferHotdog ? @"prefer hotd0g"
+           : route == WQAccessRouteWorseQueryOnly ? @"worse_query only" : @"automatic");
+}
+
 // Callers ask for a grant after a denied call and then still branch on that
 // call's errno (ENOENT = "nothing there"). The grant's own probes must not
 // replace it: a refused folder would otherwise read as a missing one.
@@ -583,6 +600,15 @@ static BOOL wq_grant_unchecked(NSString *path)
         [gGrantLock unlock];
         return NO;  // worse_query needs an existing target
     }
+    WQAccessRoute route = wq_access_route();
+    int64_t handle = -1;
+    // Prefer hotd0g: try it before worse_query, so its grant can be exercised
+    // even on a device where worse_query still works. worse_query below still
+    // covers whatever hotd0g can't reach.
+    if (route == WQAccessRoutePreferHotdog && wq_hotdog_supports(key)) {
+        handle = wq_hotdog_token(key);
+        if (handle >= 0 && !wq_grant_opens(key)) { wq_release_handle(handle); handle = -1; }
+    }
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
@@ -590,7 +616,8 @@ static BOOL wq_grant_unchecked(NSString *path)
     // The set that works is remembered for the rest of the run.
     static int preferAlt = -1;
     BOOL altFirst = preferAlt >= 0 ? (BOOL)preferAlt : !wq_system_areas_reachable();
-    int64_t handle = wq_query(key, altFirst);
+    BOOL ranWorseQuery = NO;
+    if (handle < 0) { handle = wq_query(key, altFirst); ranWorseQuery = YES; }
     // A broken access cache refuses every folder until it is repaired: do
     // what Settings → Reset Access Cache does (nothing is deleted; anything
     // in the way is renamed aside), at most once a minute, and ask again.
@@ -629,10 +656,25 @@ static BOOL wq_grant_unchecked(NSString *path)
     // Decided once, by the first grant that works: some targets refuse to
     // open for their own reasons, and a per-target fallback already covers
     // the rest, so flipping the preference back and forth only costs queries.
-    if (handle >= 0 && preferAlt < 0) {
+    if (ranWorseQuery && handle >= 0 && preferAlt < 0) {
         preferAlt = usedAlt;
         if (usedAlt != !wq_system_areas_reachable())
             wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
+    }
+    // Second route when worse_query can't reach a path it should: hotd0g.
+    // Only in Automatic (Prefer hotd0g already tried it first; worse_query
+    // only disables it), for existing targets (lstat above already returned
+    // for missing ones) under the roots it covers, and only after worse_query
+    // failed, so the success path and its timing are unchanged. The daemon is
+    // asked at most once per grant; a connect that fails is remembered, so
+    // this is a single round trip, not a stall on every refused path. This is
+    // what keeps WQ Files working on iOS 27.3, where worse_query is patched.
+    if (handle < 0 && route == WQAccessRouteAuto && wq_hotdog_supports(key)) {
+        static dispatch_once_t announced;
+        dispatch_once(&announced, ^{ wq_log(@"grant: worse_query refused a reachable path; trying hotd0g"); });
+        int64_t hd = wq_hotdog_token(key);
+        if (hd >= 0 && !wq_grant_opens(key)) { wq_release_handle(hd); hd = -1; }
+        if (hd >= 0) handle = hd;
     }
     if (handle >= 0) {  // failures are retried next time
         gGrants[key] = @(handle);

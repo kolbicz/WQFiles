@@ -6944,6 +6944,40 @@ static void wq_confirm_reset_access_cache(UIViewController *host, void (^done)(v
 static NSString *const kWQTroubleshootingFooter =
     @"Reset Access Cache: use it when folders stay empty or the startup check says sandbox access failed. It repairs WQ Files' own cache folder in its App Group; nothing is deleted.";
 
+// The sandbox-escape route names, for the Troubleshooting row and its chooser.
+// English-only for now: this is an experimental control.
+static NSString *wq_access_route_name(WQAccessRoute route)
+{
+    return route == WQAccessRoutePreferHotdog ? WQLocalized(@"Prefer hotd0g")
+         : route == WQAccessRouteWorseQueryOnly ? WQLocalized(@"worse_query only")
+         : WQLocalized(@"Automatic");
+}
+
+// Access Route chooser (Settings → Troubleshooting, both designs). Lets a
+// tester force hotd0g on a device where worse_query would otherwise win, so
+// its grant can actually be exercised. `source` anchors the popover on iPad;
+// `done` refreshes the row's shown value.
+static void wq_choose_access_route(UIViewController *host, UIView *source, void (^done)(void))
+{
+    UIAlertController *sheet = wq_alert_controller(@"Access Route",
+        @"Which sandbox-escape primitive reaches files. Automatic uses worse_query and falls back to hotd0g; Prefer hotd0g tries hotd0g first; worse_query only never uses it. hotd0g is experimental.",
+        UIAlertControllerStyleActionSheet);
+    WQAccessRoute current = wq_access_route();
+    const WQAccessRoute routes[] = { WQAccessRouteAuto, WQAccessRoutePreferHotdog, WQAccessRouteWorseQueryOnly };
+    for (NSUInteger i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        WQAccessRoute r = routes[i];
+        NSString *title = r == current ? [wq_access_route_name(r) stringByAppendingString:@"  ✓"] : wq_access_route_name(r);
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused a) {
+            wq_set_access_route(r);
+            if (done) done();
+        }]];
+    }
+    [sheet addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
+    sheet.popoverPresentationController.sourceView = source ?: host.view;
+    sheet.popoverPresentationController.sourceRect = (source ?: host.view).bounds;
+    [host presentViewController:sheet animated:YES completion:nil];
+}
+
 #pragma mark - WQ Prism settings
 
 @implementation WQPrismSettingsViewController {
@@ -7001,7 +7035,7 @@ static NSString *const kWQTroubleshootingFooter =
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return section == 0 ? 11 : section == 1 ? 6 : 1;   // row 6: Show Folder Sizes, row 7: Theme, row 8: App Store Icons, rows 9 and 10: Shortcuts read and change; section 1 row 2: Inspectors, row 4: Release Notes
+    return section == 0 ? 11 : section == 1 ? 6 : 2;   // row 6: Show Folder Sizes, row 7: Theme, row 8: App Store Icons, rows 9 and 10: Shortcuts read and change; section 1 row 2: Inspectors, row 4: Release Notes; section 2 row 0: Access Route, row 1: Reset Access Cache
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
@@ -7098,6 +7132,15 @@ static NSString *const kWQTroubleshootingFooter =
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         return cell;
     }
+    if (indexPath.section == 2 && indexPath.row == 0) {
+        UIListContentConfiguration *v = [UIListContentConfiguration valueCellConfiguration];
+        v.text = WQLocalized(@"Access Route");
+        v.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
+        v.secondaryText = wq_access_route_name(wq_access_route());
+        cell.contentConfiguration = v;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return cell;
+    }
     if (indexPath.section == 2) {
         c.text = WQLocalizedNullable(@"Reset Access Cache");
         c.image = [UIImage systemImageNamed:@"arrow.counterclockwise.circle"];
@@ -7126,7 +7169,16 @@ static NSString *const kWQTroubleshootingFooter =
         return;
     }
     if (indexPath.section == 0) return;
-    if (indexPath.section == 2) { wq_confirm_reset_access_cache(self, nil); return; }
+    if (indexPath.section == 2) {
+        if (indexPath.row == 0) {
+            __weak typeof(self) weakSelf = self;
+            wq_choose_access_route(self, [tableView cellForRowAtIndexPath:indexPath],
+                                   ^{ [weakSelf.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone]; });
+        } else {
+            wq_confirm_reset_access_cache(self, nil);
+        }
+        return;
+    }
     if (indexPath.row == 0) {
         [self.navigationController pushViewController:[WQLanguageViewController new] animated:YES];
     } else if (indexPath.row == 1) {
@@ -7591,7 +7643,7 @@ static NSString *const kWQTroubleshootingFooter =
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
     // System Groups is the extra last row, on iOS 27 only.
-    if (section == 3) return 1;
+    if (section == 3) return 2;   // row 0: Access Route, row 1: Reset Access Cache
     if (section == 2) return 12;   // row 7: Sharing Password, row 8: Show Folder Sizes, row 9: App Store Icons, rows 10 and 11: Shortcuts read and change
     return section == 0 ? (NSInteger)_locations.count + (wq_system_areas_reachable() ? 1 : 0) : 11;   // row 10: Release Notes
 }
@@ -7626,6 +7678,15 @@ static NSString *const kWQTroubleshootingFooter =
     UIListContentConfiguration *c = cell.defaultContentConfiguration;
     cell.accessoryView = nil;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    if (indexPath.section == 3 && indexPath.row == 0) {
+        UIListContentConfiguration *v = [UIListContentConfiguration valueCellConfiguration];
+        v.text = WQLocalized(@"Access Route");
+        v.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
+        v.secondaryText = wq_access_route_name(wq_access_route());
+        cell.contentConfiguration = v;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return cell;
+    }
     if (indexPath.section == 3) {
         c.text = WQLocalized(@"Reset Access Cache");
         c.image = [UIImage systemImageNamed:@"arrow.counterclockwise.circle"];
@@ -7737,7 +7798,16 @@ static NSString *const kWQTroubleshootingFooter =
         wq_edit_sharing_password(self, ^{ [table reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone]; });
         return;
     }
-    if (indexPath.section == 3) { wq_confirm_reset_access_cache(self, nil); return; }
+    if (indexPath.section == 3) {
+        if (indexPath.row == 0) {
+            __weak typeof(self) weakSelf = self;
+            wq_choose_access_route(self, [tableView cellForRowAtIndexPath:indexPath],
+                                   ^{ [weakSelf.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone]; });
+        } else {
+            wq_confirm_reset_access_cache(self, nil);
+        }
+        return;
+    }
     if (indexPath.section == 2) return;
     UIViewController *next = nil;
     if (indexPath.section == 0) {
