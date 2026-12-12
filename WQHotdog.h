@@ -19,10 +19,10 @@
 //  handle just like a worse_query token: the same sandbox_extension_release
 //  frees it, so wq_grant holds and evicts both the same way.
 //
-//  The XPC connection needs the com.apple.developer.siri entitlement (or a
-//  development signature). Without it the kernel interrupts the connection
-//  with NSCocoaErrorDomain 4097; wq_hotdog_entitled() and wq_hotdog_status()
-//  say so, and the UI turns that into an actionable message.
+//  On iPadOS 27.0.1 the XPC connection worked with development and
+//  distribution signatures, with and without com.apple.developer.siri, so
+//  the signature is not checked up front. A refused connection shows up as
+//  NSCocoaErrorDomain 4097 in wq_hotdog_status() and the Log.
 //
 
 #ifndef WQHotdog_h
@@ -52,13 +52,12 @@ BOOL wq_hotdog_supports(NSString *path);
 // so later calls don't stall. Costs one XPC round trip the first time.
 BOOL wq_hotdog_available(void);
 
-// Whether this signature may talk to the Siri Shortcuts service. A free
-// AltStore/SideStore certificate usually cannot: hotd0g then fails with XPC
-// 4097 and the only fix is a Siri-enabled (or development) signature.
+// Whether the signature has com.apple.developer.siri or get-task-allow. Only
+// reported in the Log: neither turned out to be required (iPadOS 27.0.1).
 BOOL wq_hotdog_entitled(void);
 
 // A short, user-facing reason for the last hotd0g failure ("no FileProvider
-// carrier", "signing lacks com.apple.developer.siri (XPC 4097)", ...). Never
+// carrier", "VoiceShortcuts XPC failed … 4097", ...). Never
 // nil; starts as "not probed yet".
 NSString *wq_hotdog_status(void);
 

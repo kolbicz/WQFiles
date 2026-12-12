@@ -954,7 +954,7 @@ static BOOL wq_hd_connect(NSString **outError)
         BOOL hasDev = wq_hd_bool_entitlement(CFSTR("get-task-allow"));
         BOOL hasProto = NSProtocolFromString(@"VCVoiceShortcutManagerXPCInterface") != nil;
         NSString *hint = (code == 4097 && !hasSiri && !hasDev)
-            ? @"; missing com.apple.developer.siri entitlement (sign with a Siri-enabled profile)" : @"";
+            ? @"; the Siri Shortcuts service refused this app (signatures with and without com.apple.developer.siri worked on iPadOS 27.0.1)" : @"";
         NSString *detail = [NSString stringWithFormat:@"%@ [siri=%d dev=%d proto=%d sb=%d%@]",
                             error ?: @"VoiceShortcuts XPC failed", hasSiri ? 1 : 0, hasDev ? 1 : 0,
                             hasProto ? 1 : 0, mach, hint];

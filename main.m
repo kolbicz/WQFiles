@@ -6982,7 +6982,7 @@ static void wq_confirm_reset_access_cache(UIViewController *host, void (^done)(v
 }
 
 static NSString *const kWQTroubleshootingFooter =
-    @"hotd0g Local Setup: hotd0g needs a Siri-enabled signature (com.apple.developer.siri). On iOS 18 and iOS 27 it also needs a FileProvider bookmark; iOS 16/17 need none. With iCloud Drive off, choose a folder under On My iPhone once; the selected folder is not read. Where worse_query already works, this is optional — only for hotd0g's faster direct listing. On iOS 18 and patched iOS 27.3, WQ Files lists app folders through hotd0g instead of scanning all files.\n\nReset Access Cache: use it when folders stay empty or the startup check says sandbox access failed. It repairs WQ Files' own cache folder in its App Group; nothing is deleted.";
+    @"hotd0g Local Setup: on iOS 18 and iOS 27 hotd0g needs a FileProvider bookmark; iOS 16/17 need none. With iCloud Drive off, choose a folder under On My iPhone once; the selected folder is not read. Where worse_query already works, this is optional — only for hotd0g's faster direct listing. On iOS 18 and patched iOS 27.3, WQ Files lists app folders through hotd0g instead of scanning all files.\n\nReset Access Cache: use it when folders stay empty or the startup check says sandbox access failed. It repairs WQ Files' own cache folder in its App Group; nothing is deleted.";
 
 // The sandbox-escape route names, for the Troubleshooting row and its chooser.
 // English-only for now: this is an experimental control.
@@ -7013,7 +7013,7 @@ static void wq_test_hotdog_carrier(UIViewController *host, void (^finish)(BOOL o
 static void wq_choose_access_route(UIViewController *host, UIView *source, void (^done)(void))
 {
     UIAlertController *sheet = wq_alert_controller(@"Access Route",
-        @"Which sandbox-escape primitive reaches files. Automatic uses worse_query and falls back to hotd0g; Prefer hotd0g tries hotd0g first; worse_query only never uses it. On iOS 16/17/18 worse_query does not exist, so hotd0g is always used and needs a Siri-enabled signature (and, on iOS 18, a FileProvider carrier; iOS 16/17 need none). Where worse_query works, Prefer hotd0g keeps using worse_query if hotd0g has no carrier, so it never asks for a folder.",
+        @"Which sandbox-escape primitive reaches files. Automatic uses worse_query and falls back to hotd0g; Prefer hotd0g tries hotd0g first; worse_query only never uses it. On iOS 16/17/18 worse_query does not exist, so hotd0g is always used (on iOS 18 it needs a FileProvider carrier; iOS 16/17 need none). Where worse_query works, Prefer hotd0g keeps using worse_query if hotd0g has no carrier, so it never asks for a folder.",
         UIAlertControllerStyleActionSheet);
     WQAccessRoute current = wq_effective_access_route();
     BOOL canUseWorseQuery = wq_worse_query_available();
@@ -7051,7 +7051,7 @@ static void wq_choose_access_route(UIViewController *host, UIView *source, void 
                     } else if (essential && !wq_hotdog_has_carrier()) {
                         wq_setup_hotdog_carrier(presenter, nil, done);
                     } else if (essential) {
-                        wq_alert(presenter, @"hotd0g Can't Connect", [NSString stringWithFormat:@"%@\n\nSee Log for details. A build signed without com.apple.developer.siri (XPC 4097) cannot use hotd0g.", status]);
+                        wq_alert(presenter, @"hotd0g Can't Connect", [NSString stringWithFormat:@"%@\n\nSee Log for details.", status]);
                     } else {
                         // worse_query still provides access; don't ask for a folder.
                         wq_alert(presenter, @"Using worse_query",
@@ -7105,8 +7105,10 @@ static void wq_configure_hotdog_carrier_row(UITableViewCell *cell)
     UIListContentConfiguration *v = [UIListContentConfiguration valueCellConfiguration];
     v.text = WQLocalized(@"hotd0g Local Setup");
     v.image = [UIImage systemImageNamed:@"folder.badge.plus"];
-    if (!wq_hotdog_entitled()) v.secondaryText = WQLocalized(@"Needs a Siri-enabled signature");
-    else if (wq_hotdog_has_carrier()) v.secondaryText = WQLocalized(@"Ready");
+    // No signature check here: hotd0g connected with development and
+    // distribution signatures, with and without com.apple.developer.siri
+    // (iPadOS 27.0.1), so only a real connection attempt can tell.
+    if (wq_hotdog_has_carrier()) v.secondaryText = WQLocalized(@"Ready");
     else v.secondaryText = WQLocalized(@"Choose On My iPhone folder");
     cell.contentConfiguration = v;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -7144,9 +7146,6 @@ static void wq_test_hotdog_carrier(UIViewController *host, void (^finish)(BOOL o
 static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void (^done)(void))
 {
     NSString *body = @"Choose any folder under On My iPhone. WQ Files saves its FileProvider bookmark for hotd0g; the folder itself is not read, copied or changed. You only need to do this again if the saved bookmark stops working.";
-    if (!wq_hotdog_entitled()) {
-        body = [@"This build is not signed with com.apple.developer.siri, so hotd0g cannot connect to Siri Shortcuts (XPC 4097). Re-sign WQ Files with a Siri-enabled profile and add the entitlement (see entitlements-hotd0g.plist), then save the carrier here.\n\n" stringByAppendingString:body];
-    }
     UIAlertController *intro = wq_alert_controller(@"Set Up hotd0g Without iCloud", body, UIAlertControllerStyleAlert);
     [intro addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
     __weak UIViewController *weakHost = host;
@@ -7180,7 +7179,7 @@ static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void
                         // Success is silent: the saved row showing "Ready" and
                         // the folder lists filling in are confirmation enough.
                     } else wq_alert(resultHost, @"hotd0g Still Can't Connect",
-                        [NSString stringWithFormat:@"The carrier is saved, but hotd0g could not list a folder: %@\n\nOn iOS 18/17 the build must be signed with com.apple.developer.siri; without it the kernel interrupts the XPC connection (4097). See Log for details.", status]);
+                        [NSString stringWithFormat:@"The carrier is saved, but hotd0g could not list a folder: %@\n\nSee Log for details.", status]);
                 });
             });
         };
