@@ -345,13 +345,23 @@ static BOOL WQCacheValidateItem(WQCacheItem *item, NSString **reason)
         return NO;
     }
     if (item.crashLogs) {
-        BOOL safe = WQCacheCrashPathIsSafe(item.targets.firstObject) ||
-            (wq_grant(item.targets.firstObject) && WQCacheCrashPathIsSafe(item.targets.firstObject));
-        if (item.targetRecords.count != 1 || !safe) {
+        // One record per crash log folder that opened (up to both known ones).
+        NSUInteger count = item.targetRecords.count;
+        if (!count || count != item.targets.count || count > WQCacheCrashLogCandidates().count) {
             if (reason) *reason = WQLocalized(@"the crash-log target is not the expected canonical directory");
             return NO;
         }
-        return WQCacheRecordIdentityMatches(item.targetRecords.firstObject, reason);
+        for (NSUInteger n = 0; n < count; n++) {
+            NSString *target = item.targets[n];
+            BOOL safe = [target isEqualToString:item.targetRecords[n].path] &&
+                (WQCacheCrashPathIsSafe(target) || (wq_grant(target) && WQCacheCrashPathIsSafe(target)));
+            if (!safe) {
+                if (reason) *reason = WQLocalized(@"the crash-log target is not the expected canonical directory");
+                return NO;
+            }
+            if (!WQCacheRecordIdentityMatches(item.targetRecords[n], reason)) return NO;
+        }
+        return YES;
     }
     if (item.customRelative) {
         if (!WQCacheCustomRelativeValid(item.customRelative) || item.targetRecords.count != 1 || item.targets.count != 1 ||
@@ -995,12 +1005,15 @@ static NSString *WQCacheSelectionKey(WQCacheItem *item)
         }
         if (cancellation.isCancelled) return;
         unsigned long long crash = 0;
-        // The first crash log folder that exists and opens. worse_query
-        // reaches these on most of iOS 27; where none can be reached (iOS 26)
-        // or none exists, the section is left out instead of reported as
-        // limited. A folder that exists but doesn't open (mobile's
-        // Library/Logs is EPERM even with a token on iOS 27.0.1 and 27.2.1)
-        // doesn't end the search: the osanalytics group is tried next.
+        // Every crash log folder that exists and opens: iOS keeps crash logs
+        // in both, and Settings → Analytics Data lists mobile's, so cleaning
+        // only the first left some behind (#89). worse_query reaches these on
+        // most of iOS 27; where none can be reached (iOS 26) or none exists,
+        // the section is left out instead of reported as limited. A folder
+        // that exists but doesn't open (mobile's Library/Logs is EPERM even
+        // with a token on iOS 27.0.1 and 27.2.1 through worse_query) is
+        // skipped and the other one still used.
+        NSMutableArray<NSString *> *crashPaths = [NSMutableArray new];
         NSString *crashPath = nil;
         BOOL crashBlocked = NO, crashUnreadable = NO, safeCrashPath = NO;
         for (NSString *candidate in WQCacheCrashLogCandidates()) {
@@ -1033,29 +1046,38 @@ static NSString *WQCacheSelectionKey(WQCacheItem *item)
                 continue;
             }
             close(fd);
-            crashPath = candidate;
+            [crashPaths addObject:candidate];
+            crashPath = crashPaths.firstObject;
             safeCrashPath = YES;
-            break;
         }
         BOOL crashReachable = crashPath != nil;
-        if (safeCrashPath) wq_log(@"cache scan: Crash Logs from %@", crashPath);
+        if (safeCrashPath) wq_log(@"cache scan: Crash Logs from %@", [crashPaths componentsJoinedByString:@" and "]);
         else if (!crashPath && crashUnreadable) wq_log(@"cache scan: Crash Logs can't be read on this device; left out");
         else if (!crashPath) wq_log(@"cache scan: no crash log folder %@", crashBlocked ? @"could be reached" : @"exists");
         WQCacheMeasurementState crashState = !crashReachable ? WQCacheMeasurementMissing
-            : safeCrashPath ? WQCacheMeasureDirectory(crashPath, taskID, cancellation, &crash)
-                            : WQCacheMeasurementLimited;
+                                           : safeCrashPath ? WQCacheMeasurementKnown : WQCacheMeasurementLimited;
+        for (NSString *folder in safeCrashPath ? crashPaths : @[]) {
+            unsigned long long bytes = 0;
+            WQCacheMeasurementState state = WQCacheMeasureDirectory(folder, taskID, cancellation, &bytes);
+            if (state == WQCacheMeasurementCancelled) { crashState = state; break; }
+            if (state == WQCacheMeasurementLimited) crashState = state;
+            crash += bytes;
+        }
         if (crashState == WQCacheMeasurementCancelled) return;
         BOOL crashLimited = crashState == WQCacheMeasurementLimited;
         if (crashLimited) scanLimited = YES;
         if (crashState == WQCacheMeasurementLimited || crash > 0) {
             WQCacheItem *logs = [WQCacheItem new];
             logs.name = WQLocalized(@"Crash Logs");
-            logs.targets = @[crashPath];
+            NSArray<NSString *> *folders = safeCrashPath ? crashPaths : @[crashPath];
+            logs.targets = folders;
             logs.cacheBytes = crash;
             logs.cacheKnown = crashState != WQCacheMeasurementLimited;
             logs.crashLogs = YES;
             logs.limited = crashState == WQCacheMeasurementLimited;
-            logs.targetRecords = @[WQCacheTargetRecordForPath(crashPath, nil)];
+            NSMutableArray<WQCacheTargetRecord *> *records = [NSMutableArray new];
+            for (NSString *folder in folders) [records addObject:WQCacheTargetRecordForPath(folder, nil)];
+            logs.targetRecords = records;
             logs.selected = !logs.limited;
             [items addObject:logs];
         }
