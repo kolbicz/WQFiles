@@ -87,7 +87,7 @@ static UIImage *WQCustomIconImage(UIImage *source)
     NSCache<NSURL *, UIImage *> *_thumbs;
     NSMutableSet<NSURL *> *_loading;
     UISearchBar *_searchBar;
-    BOOL _picking, _saving, _closed;
+    BOOL _picking, _saving, _closed, _searching;
 }
 
 - (instancetype)initWithBundleID:(NSString *)bundleID name:(NSString *)name
@@ -268,12 +268,14 @@ static UIImage *WQCustomIconImage(UIImage *source)
     NSUInteger generation = ++_generation;
     _picking = NO;   // a download for the old results is dropped
     _results = @[];
+    _searching = YES;
     _status = WQLocalized(@"Searching…");
     [self.tableView reloadData];
     __weak typeof(self) weakSelf = self;
     wq_store_search(trimmed, ^(NSArray<NSDictionary *> *results) {
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf || generation != strongSelf->_generation) return;
+        strongSelf->_searching = NO;
         strongSelf->_results = results ?: @[];
         strongSelf->_status = !results ? WQLocalized(@"Couldn't reach the App Store.")
                             : !results.count ? WQLocalized(@"No apps found.") : nil;
@@ -281,9 +283,25 @@ static UIImage *WQCustomIconImage(UIImage *source)
     });
 }
 
+// Without results there is a row that runs the search: typing alone didn't
+// say that Search on the keyboard is the way to start it. It sits under the
+// status row (nothing found, offline), so a new term can be searched from there.
+- (BOOL)showsSearchRow { return !_searching && !_results.count; }
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return _status ? 1 : (NSInteger)_results.count;
+    return _results.count ? (NSInteger)_results.count : (_status ? 1 : 0) + ([self showsSearchRow] ? 1 : 0);
+}
+
+- (BOOL)isSearchRow:(NSIndexPath *)indexPath
+{
+    return [self showsSearchRow] && indexPath.row == (_status ? 1 : 0);
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText
+{
+    (void)searchBar; (void)searchText;
+    if ([self showsSearchRow]) [self.tableView reloadData];   // the row names the term
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
@@ -298,6 +316,18 @@ static UIImage *WQCustomIconImage(UIImage *source)
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"result"]
         ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"result"];
     UIListContentConfiguration *content = UIListContentConfiguration.subtitleCellConfiguration;
+    if ([self isSearchRow:indexPath]) {
+        NSString *term = [_searchBar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        content.text = WQLocalized(@"Search the App Store");
+        content.secondaryText = term.length ? term : WQLocalized(@"Type an app name above");
+        content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+        content.textProperties.color = term.length ? self.view.tintColor : UIColor.secondaryLabelColor;
+        content.image = [UIImage systemImageNamed:@"magnifyingglass"];
+        content.imageProperties.reservedLayoutSize = CGSizeMake(44, 44);
+        cell.contentConfiguration = content;
+        cell.selectionStyle = term.length ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+        return cell;
+    }
     if (_status) {
         content.text = _status;
         content.textProperties.color = UIColor.secondaryLabelColor;
@@ -342,6 +372,12 @@ static UIImage *WQCustomIconImage(UIImage *source)
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if ([self isSearchRow:indexPath]) {
+        if (_closed || _saving) return;
+        [_searchBar resignFirstResponder];
+        [self search:_searchBar.text];
+        return;
+    }
     if (_status || _picking || _saving || _closed || (NSUInteger)indexPath.row >= _results.count) return;
     NSURL *art = _results[(NSUInteger)indexPath.row][@"artwork"];
     UIImage *thumb = [_thumbs objectForKey:art];
