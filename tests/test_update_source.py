@@ -19,7 +19,7 @@ SPEC.loader.exec_module(UPDATE_SOURCE)
 BUNDLE_ID = "cz.kolbi.wqfiles"
 
 
-def write_source(path: Path, minimum_os: str = "16.0") -> None:
+def write_source(path: Path, minimum_os: str = "15.0") -> None:
     source = {
         "name": "test source",
         "apps": [
@@ -65,7 +65,7 @@ class UpdateSourceTests(unittest.TestCase):
             root = Path(directory)
             source = root / "source.json"
             ipa = root / "WQFiles.ipa"
-            write_source(source, minimum_os="16.0")
+            write_source(source, minimum_os="15.0")
             write_ipa(ipa)
 
             entry = UPDATE_SOURCE.update_catalog(source, "0.5", "5", ipa, "fixture")
@@ -82,7 +82,7 @@ class UpdateSourceTests(unittest.TestCase):
             ("identity", {"CFBundleIdentifier": "wrong.example"}),
             ("version", {"CFBundleShortVersionString": "9.9"}),
             ("build", {"CFBundleVersion": "99"}),
-            ("minimum OS", {"MinimumOSVersion": "15.0"}),
+            ("minimum OS", {"MinimumOSVersion": "14.0"}),
         )
         for label, change in cases:
             with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:

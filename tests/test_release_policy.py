@@ -8,14 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleasePolicyTests(unittest.TestCase):
-    def test_info_plist_declares_documented_ios_16_minimum(self):
+    def test_info_plist_declares_documented_ios_15_minimum(self):
         with (ROOT / "Info.plist").open("rb") as plist_file:
             info = plistlib.load(plist_file)
-        self.assertEqual(info["MinimumOSVersion"], "16.0")
+        self.assertEqual(info["MinimumOSVersion"], "15.0")
 
-    def test_launch_gate_admits_ios_16(self):
+    def test_launch_gate_admits_ios_15(self):
         source = (ROOT / "main.m").read_text(encoding="utf-8")
-        self.assertIn("operatingSystemVersion.majorVersion >= 16", source)
+        self.assertIn("operatingSystemVersion.majorVersion >= 15", source)
         self.assertNotIn("operatingSystemVersion.majorVersion >= 26", source)
 
     def test_ipad_declares_all_orientations(self):
@@ -50,7 +50,7 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertIs(entitlements.get("com.apple.developer.siri"), True)
         self.assertNotIn("application-identifier", entitlements)
 
-    def test_catalog_policy_is_explicitly_16_0(self):
+    def test_catalog_policy_is_explicitly_15_0(self):
         # Load the updater and check its active constant, not source text.
         # The build's effective deployment target is checked by running
         # build.sh with fake tools (test_build.test_compiles_for_the_info_plist_minimum_os).
@@ -59,7 +59,7 @@ class ReleasePolicyTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         assert spec.loader is not None
         spec.loader.exec_module(module)
-        self.assertEqual(module.MINIMUM_IOS_VERSION, "16.0")
+        self.assertEqual(module.MINIMUM_IOS_VERSION, "15.0")
 
 if __name__ == "__main__":
     unittest.main()

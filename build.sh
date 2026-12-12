@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds WQFiles.ipa (arm64, ad-hoc signed with the App Group entitlement;
 # re-sign with your sideloading tool, keeping an App Group).
-# The app policy is iOS 16.0 or later; the SDK version is intentionally not the
+# The app policy is iOS 15.0 or later; the SDK version is intentionally not the
 # deployment target. Set WQFILES_FINAL_IPA to override the publication path.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
-MINIMUM_IOS_VERSION=16.0
+MINIMUM_IOS_VERSION=15.0
 FINAL_IPA=${WQFILES_FINAL_IPA:-WQFiles.ipa}
 
 # Publish only after the host regression suite passes. The packaged artifact
@@ -98,12 +98,16 @@ trap cleanup EXIT
 APP="$OUT/Payload/WQFiles.app"
 mkdir -p "$APP"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-# Shortcuts actions: App Intents exist in Swift only, so the one Swift file is
+# Shortcuts actions: App Intents exist in Swift only (and only from iOS 16: on
+# iOS 15 the framework is missing, so it is weak-linked below), so the one Swift file is
 # compiled here and linked with the Objective-C sources. The compiler also
 # writes what the actions declare (titles, parameters) for the metadata step
 # further down.
 SWIFT_TARGET="arm64-apple-ios$MINIMUM_IOS_VERSION"
 SWIFT_OBJECT="$OUT/WQShortcutsIntents.o"
+# Below iOS 15.4 the Swift object asks for the toolchain's static
+# compatibility libraries (swiftCompatibility56, ...), which aren't in the SDK.
+SWIFT_COMPAT_LIBS="$(dirname "$(dirname "$(xcrun --sdk iphoneos --find swiftc)")")/lib/swift/iphoneos"
 cat > "$OUT/appintents-protocols.json" <<'JSON'
 ["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider","_IntentValueRepresentable","_AssistantIntentsProvider","_GenerativeFunctionExtractable","IntentValueQuery","Resolver"]
 JSON
@@ -117,8 +121,9 @@ xcrun --sdk iphoneos clang -fobjc-arc -fmodules -fmodules-cache-path="$OUT/Modul
     -miphoneos-version-min="$MINIMUM_IOS_VERSION" \
     -isysroot "$SDK" -Wall -Wextra -Werror -O2 ${WQ_EXTRA_CFLAGS:-} \
     -framework UIKit -framework Foundation -framework Security -framework UniformTypeIdentifiers -framework JavaScriptCore \
+    -weak_framework AppIntents \
     WQCore.m WQAccess.m WQScanTask.m WQLocalization.m WQLaunchServices.m WQUI.m WQSharing.m WQApps.m WQCache.m WQPlistEditor.m WQHexViewer.m WQSQLiteViewer.m WQSQLiteSave.m WQHealth.m WQTrash.m WQArchive.m WQSyntax.m WQMediaStream.m WQWebServer.m WQTheme.m WQInspector.m WQShortcuts.m WQCrash.m WQHotdog.m main.m "$SWIFT_OBJECT" \
-    -L "$SDK/usr/lib/swift" -Xlinker -rpath -Xlinker /usr/lib/swift -lsqlite3 -lz -o "$APP/WQFiles"
+    -L "$SDK/usr/lib/swift" -L "$SWIFT_COMPAT_LIBS" -Xlinker -rpath -Xlinker /usr/lib/swift -lsqlite3 -lz -o "$APP/WQFiles"
 cp Info.plist "$APP/Info.plist"
 # What the Shortcuts app reads to list the actions: without this folder in the
 # app, the Swift code is there but no action shows up.

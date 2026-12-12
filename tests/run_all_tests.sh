@@ -159,7 +159,9 @@ if [[ "${WQ_SKIP_IOS_CHECK:-0}" != 1 ]]; then
         exit 1
     }
     xcrun --sdk iphoneos clang "${FLAGS[@]}" -framework UIKit -framework Foundation -framework Security -framework UniformTypeIdentifiers -framework JavaScriptCore -lsqlite3 -lz \
-        -L "$IOS_SDK/usr/lib/swift" "${SOURCES[@]}" "$OUT/WQShortcutsIntents.o" -o "$OUT/WQFiles-link-check-swift" > "$OUT/ios-link-swift.log" 2>&1 || {
+        -weak_framework AppIntents -L "$IOS_SDK/usr/lib/swift" \
+        -L "$(dirname "$(dirname "$(xcrun --sdk iphoneos --find swiftc)")")/lib/swift/iphoneos" \
+        "${SOURCES[@]}" "$OUT/WQShortcutsIntents.o" -o "$OUT/WQFiles-link-check-swift" > "$OUT/ios-link-swift.log" 2>&1 || {
         cat "$OUT/ios-link-swift.log" >&2
         exit 1
     }

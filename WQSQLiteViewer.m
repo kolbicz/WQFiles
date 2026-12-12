@@ -23,6 +23,14 @@ BOOL wq_is_sqlite_header(NSData *head)
     return head.length >= 16 && memcmp(head.bytes, "SQLite format 3\0", 16) == 0;
 }
 
+// sqlite3_total_changes64 arrived with the iOS 15.4 SQLite; before that the
+// int counter is enough for one statement's changes.
+static long long wq_sqlite_total_changes(sqlite3 *db)
+{
+    if (@available(iOS 15.4, *)) return sqlite3_total_changes64(db);
+    return sqlite3_total_changes(db);
+}
+
 static const NSUInteger kWQSQLitePage = 100;
 static const NSUInteger kWQSQLiteQueryLimit = 1000;
 
@@ -910,7 +918,7 @@ static int wq_sqlite_edit_authorizer(void *__unused context, int action, const c
             if (writes && !editing) {
                 error = WQLocalized(@"Only read-only statements (SELECT, read-only PRAGMA, EXPLAIN) can run here. Tap Edit on the database screen to change it.");
             } else if (writes) {
-                long long before = sqlite3_total_changes64(db);
+                long long before = wq_sqlite_total_changes(db);
                 int rc = sqlite3_exec(db, "SAVEPOINT wq_edit", NULL, NULL, NULL);
                 if (rc == SQLITE_OK) {
                     sqlite3_set_authorizer(db, wq_sqlite_edit_authorizer, NULL);
@@ -926,7 +934,7 @@ static int wq_sqlite_edit_authorizer(void *__unused context, int action, const c
                         sqlite3_exec(db, "ROLLBACK TO wq_edit", NULL, NULL, NULL);
                         sqlite3_exec(db, "RELEASE wq_edit", NULL, NULL, NULL);
                     }
-                    changed = sqlite3_total_changes64(db) - before;
+                    changed = wq_sqlite_total_changes(db) - before;
                 } else {
                     error = @(sqlite3_errmsg(db));
                 }
@@ -1001,9 +1009,9 @@ static int wq_sqlite_edit_authorizer(void *__unused context, int action, const c
 {
     [super viewDidLoad];
     __weak typeof(self) weakSelf = self;
-    self.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) {
+    wq_set_back_action(self, ^{
         [weakSelf confirmLeaveThen:^{ [weakSelf.navigationController popViewControllerAnimated:YES]; }];
-    }];
+    });
     [self updateButtons];
     [self openSnapshot];
 }

@@ -1,7 +1,7 @@
 # Worse Query Files
 
-**WQ Files** is a file browser, app data manager and cache cleaner for iOS 16
-and later. On iOS 26 and 27 it is built on worse_query; on iOS 16, 17 and 18, and
+**WQ Files** is a file browser, app data manager and cache cleaner for iOS 15
+and later. On iOS 26 and 27 it is built on worse_query; on iOS 15, 16, 17 and 18, and
 on iOS 27.3 beta 2 or later, it uses **hotd0g** instead. Both are sandbox
 escapes: no jailbreak and no kernel exploit. See [Access routes](#access-routes).
 
@@ -36,7 +36,13 @@ Internal Daemons and App Groups appear without the hours-long
 hotd0g can read on these releases. This support is experimental: it needs,
 on iOS 18, a FileProvider carrier (iOS 16/17
 reach the folders without one). It was tested with a free certificate on
-iOS 16, 17 and 18; on iOS 16 and 17 apps also show their own icons. iOS 15 and older are not supported.
+iOS 16, 17 and 18; on iOS 16 and 17 apps also show their own icons.
+
+**iOS 15:** supported the same way, but not tested on a device yet. The
+Shortcuts actions need iOS 16, so they are missing there; everything else is
+the same as on iOS 16. On iOS 15 the editors (text, plist, hex, SQLite) show
+their own Back button so they can ask about unsaved changes; swiping back
+doesn't ask. iOS 14 and older are not supported.
 
 WQ Files is available in 44 languages (see [Translations](#translations)). It follows
 the device language; **Language** in WQ Files' Settings picks another, used
@@ -60,7 +66,7 @@ certificate. Users have also reported it working on iOS 26.5, 26.7.3, 27.2 and
 Works on a device or iOS version not listed here? Open an issue with the Log
 (Settings → Log → Share).
 
-**Not supported:** iOS 15 and older. Neither worse_query nor hotd0g is used
+**Not supported:** iOS 14 and older. Neither worse_query nor hotd0g is used
 there, and WQ Files shows a notice instead of scanning.
 
 ## What it opens
@@ -105,7 +111,7 @@ used; the Log shows the choice.
 | Route | Works on | Needs |
 |---|---|---|
 | **worse_query** (default where available) | iOS 26.0–26.7.3, iOS 27.0–27.3 beta 1 | An App Group entitlement |
-| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | No special entitlement. A FileProvider carrier on iOS 18 and iOS 27 (iOS 16/17 need none); where worse_query works, the carrier is optional and only speeds up listing |
+| **hotd0g** | iOS 15.0–27.3 | No special entitlement. A FileProvider carrier on iOS 18 and iOS 27 (iOS 16/17 need none); where worse_query works, the carrier is optional and only speeds up listing |
 
 **Automatic** uses worse_query where it works and falls back to hotd0g.
 **Prefer hotd0g** tries hotd0g first. **worse_query only** disables hotd0g.
@@ -398,7 +404,7 @@ source, stays when App Store Icons is turned off, and **Reset Icon** removes it.
 ## Shortcuts
 
 WQ Files adds thirteen actions to the Shortcuts app, for shortcuts and automations.
-They run without opening WQ Files.
+They run without opening WQ Files. They need iOS 16 or later.
 
 **Step by step:** [Clean caches with Shortcuts](docs/clean-caches-with-shortcuts.md)
 builds a shortcut that cleans the apps you choose, by tap or every night.
@@ -775,7 +781,8 @@ The Shortcuts actions are App Intents, which exist in Swift only:
 Shortcuts app reads, so the build needs a full Xcode, not only the Command
 Line Tools. The build fails if an action is missing from that metadata.
 
-The deployment minimum is iOS 16.0. Builds first run the host regression suite,
+The deployment minimum is iOS 15.0. App Intents (iOS 16) are weak-linked, and
+the Swift object links the toolchain's compatibility libraries for iOS 15. Builds first run the host regression suite,
 then stage and validate the archive, metadata, signature and App Group before
 replacing `WQFiles.ipa` in the project directory. Set `WQ_SKIP_PREFLIGHT=1` for
 fixture builds that do not have a test tree. For a separate output, set

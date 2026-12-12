@@ -177,13 +177,13 @@ static void wqp_alert(UIViewController *host, NSString *title, NSString *message
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     __weak typeof(self) weakSelf = self;
     if (self.isRoot) {
-        self.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) { [weakSelf leave]; }];
+        wq_set_back_action(self, ^{ [weakSelf leave]; });
         [self load];
     } else {
-        self.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) {
+        wq_set_back_action(self, ^{
             if ([weakSelf blockWhileSaving]) return;
             [weakSelf.navigationController popViewControllerAnimated:YES];
-        }];
+        });
     }
     [self updateBar];
 }

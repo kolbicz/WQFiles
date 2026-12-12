@@ -1132,6 +1132,19 @@ static void wq_alert_attempt(UIViewController *host, NSString *title, NSString *
     [presenter presentViewController:alert animated:YES completion:nil];
 }
 
+void wq_set_back_action(UIViewController *controller, void (^handler)(void))
+{
+    void (^run)(void) = [handler copy];
+    if (@available(iOS 16.0, *)) {
+        controller.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) { run(); }];
+        return;
+    }
+    UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithPrimaryAction:
+        [UIAction actionWithTitle:WQLocalizedNullable(@"Back") image:[UIImage systemImageNamed:@"chevron.backward"]
+                       identifier:nil handler:^(UIAction *__unused a) { run(); }]];
+    controller.navigationItem.leftBarButtonItem = back;
+}
+
 void wq_alert(UIViewController *host, NSString *title, NSString *message)
 {
     wq_alert_attempt(host, title, message, 3);

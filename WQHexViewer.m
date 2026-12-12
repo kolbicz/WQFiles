@@ -151,7 +151,7 @@ static void wqh_alert(UIViewController *host, NSString *title, NSString *message
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = 20;
     __weak typeof(self) weakSelf = self;
-    self.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) { [weakSelf leave]; }];
+    wq_set_back_action(self, ^{ [weakSelf leave]; });
     NSString *path = _path;
     dispatch_async(_queue, ^{
         // Size, identity and save version all come from one stat snapshot,

@@ -341,7 +341,7 @@ static UIColor *wq_syntax_color(WQSyntaxKind kind)
     _textView.delegate = self;
     [self.view addSubview:_textView];
     __weak typeof(self) weakSelf = self;
-    self.navigationItem.backAction = [UIAction actionWithHandler:^(UIAction *__unused a) { [weakSelf leave]; }];
+    wq_set_back_action(self, ^{ [weakSelf leave]; });
     _imageView = [UIImageView new];
     _imageView.translatesAutoresizingMaskIntoConstraints = NO;
     _imageView.contentMode = UIViewContentModeScaleAspectFit;
@@ -8295,7 +8295,7 @@ static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void
 // deployment minimum out of the scanning and file-access code entirely.
 static BOOL wq_ios_supported(void)
 {
-    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 16;
+    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15;
 }
 
 @interface WQUnsupportedViewController : UIViewController
@@ -8327,7 +8327,7 @@ static BOOL wq_ios_supported(void)
     UILabel *body = [UILabel new];
     // This screen is reachable only when a sideloader ignores MinimumOSVersion.
     // Keep the rare legacy fallback accurate without reusing the obsolete 26/27 text.
-    body.text = @"WQ Files requires iOS 16 or later.";
+    body.text = @"WQ Files requires iOS 15 or later.";
     body.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     body.adjustsFontForContentSizeCategory = YES;
     body.textColor = UIColor.secondaryLabelColor;

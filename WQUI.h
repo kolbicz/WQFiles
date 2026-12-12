@@ -16,6 +16,10 @@ static inline UIBarButtonItemStyle wq_primary_button_style(void)
 
 dispatch_queue_t wq_io(void);
 void wq_alert(UIViewController *host, NSString *title, NSString *_Nullable message);
+// Runs `handler` instead of going back (to ask about unsaved changes first).
+// iOS 16+: the navigation item's backAction. iOS 15: a Back button in its
+// place that runs the same handler (the swipe-back gesture isn't covered).
+void wq_set_back_action(UIViewController *controller, void (^handler)(void));
 // The controller to present from: an active search (UISearchController shown
 // over the host because the host defines the presentation context) counts as
 // part of the host's screen, so present from it; otherwise the host itself.

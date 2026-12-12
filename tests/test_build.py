@@ -270,7 +270,7 @@ class StagedBuildTests(unittest.TestCase):
 
     def test_compiles_for_the_info_plist_minimum_os(self):
         # Executable policy check: the deployment target build.sh actually
-        # passes to clang must equal the documented 16.0 and Info.plist.
+        # passes to clang must equal the documented 15.0 and Info.plist.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             final = root / "out" / "WQFiles.ipa"
@@ -286,9 +286,9 @@ class StagedBuildTests(unittest.TestCase):
             arguments = (root / "clang-args").read_text(encoding="utf-8").splitlines()
             with (ROOT / "Info.plist").open("rb") as plist_file:
                 minimum = plistlib.load(plist_file)["MinimumOSVersion"]
-            self.assertEqual(minimum, "16.0")
+            self.assertEqual(minimum, "15.0")
             targets = [a for a in arguments if a.startswith("-miphoneos-version-min=")]
-            self.assertEqual(targets, ["-miphoneos-version-min=16.0"])
+            self.assertEqual(targets, ["-miphoneos-version-min=15.0"])
 
     def test_success_publishes_only_a_validated_zip(self):
         with tempfile.TemporaryDirectory() as directory:
