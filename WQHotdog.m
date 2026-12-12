@@ -85,6 +85,11 @@ static NSString *gHDStatus = @"not probed yet";
 static CFAbsoluteTime gHDLastConnectFailure;
 static CFAbsoluteTime gHDLastCarrierAttempt;
 static BOOL gHDConnected;
+// The service answered the connection test (resolving a bookmark to WQ Files'
+// own temp folder) with EPERM. Seen on iOS 15.8.8 after many grants across
+// launches: it then refuses everything until it is restarted (a device
+// restart does that); a fresh WQ Files launch doesn't help.
+static BOOL gHDServiceRefused;
 static BOOL gHDCarrierSearched;
 static NSData *gCarrierBM;
 static NSString *gCarrierBlob;
@@ -981,11 +986,14 @@ static BOOL wq_hd_connect(NSString **outError)
                             error ?: @"VoiceShortcuts XPC failed", hasSiri ? 1 : 0, hasDev ? 1 : 0,
                             hasProto ? 1 : 0, mach, hint];
         wq_log(@"hotdog: VoiceShortcuts XPC %@", detail);
+        BOOL refused = [error hasPrefix:@"NSPOSIXErrorDomain"] && code == EPERM;
+        if (refused) wq_log(@"hotdog: the Siri Shortcuts service refuses even WQ Files' own folder; restarting the device restarts it");
         wq_hd_set_status([@"connection failed: " stringByAppendingString:detail]);
         if (outError) *outError = detail;
         [lock lock];
         gHDLastConnectFailure = CFAbsoluteTimeGetCurrent();
         gHDConnected = NO;
+        gHDServiceRefused = refused;
         [lock unlock];
         return NO;
     }
@@ -993,6 +1001,7 @@ static BOOL wq_hd_connect(NSString **outError)
     [lock lock];
     gConnection = conn;
     gProxy = proxy;
+    gHDServiceRefused = NO;
     gHDConnected = YES;
     gHDLastConnectFailure = 0;
     [lock unlock];
@@ -1267,6 +1276,15 @@ static int64_t wq_hd_try_plain(NSString *canonical, NSString **outError)
     return handle;
 }
 
+BOOL wq_hotdog_service_refused(void)
+{
+    NSRecursiveLock *lock = wq_hd_lock();
+    [lock lock];
+    BOOL refused = gHDServiceRefused;
+    [lock unlock];
+    return refused;
+}
+
 BOOL wq_hotdog_available(void)
 {
     NSRecursiveLock *lock = wq_hd_lock();
@@ -1370,6 +1388,7 @@ NSArray<NSString *> *wq_hotdog_list_dir(NSString *path)
 BOOL wq_hotdog_entitled(void) { return NO; }
 
 BOOL wq_hotdog_available(void) { return NO; }
+BOOL wq_hotdog_service_refused(void) { return gHDServiceRefused; }
 
 int64_t wq_hotdog_token(NSString *path) { (void)path; return -2; }
 

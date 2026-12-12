@@ -61,6 +61,10 @@ BOOL wq_hotdog_entitled(void);
 // nil; starts as "not probed yet".
 NSString *wq_hotdog_status(void);
 
+// The Siri Shortcuts service refused even the connection test (EPERM): it is
+// stuck and needs a device restart. Cleared by the next connection that works.
+BOOL wq_hotdog_service_refused(void);
+
 // The folder's children as full paths (like wq_enumerate), listed after
 // hotd0g granted the folder (nil when hotd0g can't reach it). This is what
 // replaces the multi-hour inode scan on iOS 18: the container parents become
