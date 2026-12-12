@@ -21,6 +21,15 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "0.9.62",
+          "buildVersion": "133",
+          "date": "2026-12-12",
+          "size": 3755035,
+          "downloadURL": "https://github.com/kolbicz/WQFiles/releases/download/v0.9.62/WQFiles.ipa",
+          "localizedDescription": "iOS 15 support (hotd0g), Crash Logs cleaned from both folders, a restart hint when the Siri Shortcuts service stops answering, and progress shown while apps and container lists load.",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.9.61",
           "buildVersion": "132",
           "date": "2026-12-12",
