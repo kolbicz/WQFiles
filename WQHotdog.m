@@ -1287,7 +1287,16 @@ int64_t wq_hotdog_token(NSString *path)
         wq_hd_set_status([NSString stringWithFormat:@"active (%@)", canonical.lastPathComponent ?: canonical]);
         // A resolved-path mismatch is not fatal (the token can cover the
         // parent); the openable check above is what decides.
-        wq_log(@"hotdog: granted %@%@", canonical, carrier ? @"" : @" (plain bookmark, no carrier)");
+        // One line per folder buried the rest of the Log (1,430 of 1,462
+        // lines on an iPad listing): log the first grant, then a count.
+        static NSUInteger granted;
+        NSRecursiveLock *lock = wq_hd_lock();
+        [lock lock];
+        NSUInteger count = ++granted;
+        [lock unlock];
+        NSString *route = carrier ? @"" : @" (plain bookmark, no carrier)";
+        if (count == 1) wq_log(@"hotdog: granted %@%@", canonical, route);
+        else if (count % 500 == 0) wq_log(@"hotdog: %lu folders granted (latest %@%@)", (unsigned long)count, canonical, route);
         return handle;
     }
     wq_hd_note_failure(canonical);
