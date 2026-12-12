@@ -169,6 +169,28 @@ static void wq_hd_release(int64_t handle)
     if (release && handle >= 0) release(handle);
 }
 
+// The extra extensions a reply carries were consumed and never released.
+// The kernel limits how many extensions a process holds, and WQAccess keeps
+// its own grants under that (192); these weren't counted, so with them on
+// every reply (iOS 15.8.8) grants started failing after a few hundred
+// folders. Keep the most recent ones and release the oldest.
+static void wq_hd_hold_extra(int64_t handle, NSString *kind)
+{
+    if (handle < 0) return;
+    static NSMutableArray<NSNumber *> *held;
+    static NSUInteger seen;
+    static NSLock *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ held = [NSMutableArray new]; lock = [NSLock new]; });
+    [lock lock];
+    if (seen++ == 0) wq_log(@"hotdog: replies carry an extra %@ extension; keeping at most 32 of them", kind);
+    [held addObject:@(handle)];
+    NSMutableArray<NSNumber *> *old = [NSMutableArray new];
+    while (held.count > 32) { [old addObject:held.firstObject]; [held removeObjectAtIndex:0]; }
+    [lock unlock];
+    for (NSNumber *h in old) wq_hd_release(h.longLongValue);
+}
+
 static int64_t wq_hd_consume_scope(NSData *scope)
 {
     if (!scope.length) return -1;
@@ -1027,8 +1049,8 @@ static BOOL wq_hd_resolve_bookmark(NSData *bm, NSString **outPath, NSData **outS
     }
     // The wrapper can carry two more extensions (a promised file, the original
     // document); consume them so the grant is complete.
-    if (promiseScope.length) (void)wq_hd_consume_scope(promiseScope);
-    if (originalScope.length) (void)wq_hd_consume_scope(originalScope);
+    if (promiseScope.length) wq_hd_hold_extra(wq_hd_consume_scope(promiseScope), @"promised file");
+    if (originalScope.length) wq_hd_hold_extra(wq_hd_consume_scope(originalScope), @"original document");
     if (!scope.length) {
         NSString *reason = kvcError.length ? kvcError
             : resolveError ? [NSString stringWithFormat:@"%@ %ld", resolveError.domain, (long)resolveError.code]
