@@ -7044,8 +7044,10 @@ static void wq_choose_access_route(UIViewController *host, UIView *source, void 
                 wq_test_hotdog_carrier(top, ^(BOOL ok, NSUInteger count, NSString *status) {
                     UIViewController *presenter = wq_top_view_controller();
                     if (!presenter) return;
+                    (void)count;
                     if (ok) {
-                        wq_alert(presenter, @"hotd0g Works", [NSString stringWithFormat:@"Listed %lu app folders through hotd0g.", (unsigned long)count]);
+                        // Success is silent: the folder lists refreshing is
+                        // confirmation enough. Only failures need an alert.
                     } else if (essential && !wq_hotdog_has_carrier()) {
                         wq_setup_hotdog_carrier(presenter, nil, done);
                     } else if (essential) {
@@ -7173,9 +7175,11 @@ static void wq_setup_hotdog_carrier(UIViewController *host, UIView *source, void
                 wq_test_hotdog_carrier(top, ^(BOOL ok, NSUInteger count, NSString *status) {
                     UIViewController *resultHost = wq_top_view_controller();
                     if (!resultHost) return;
-                    if (ok) wq_alert(resultHost, @"hotd0g Ready",
-                        [NSString stringWithFormat:@"The carrier is saved and %lu app folders are reachable. Settings → Troubleshooting → Access Route can select Prefer hotd0g.", (unsigned long)count]);
-                    else wq_alert(resultHost, @"hotd0g Still Can't Connect",
+                    (void)count;
+                    if (ok) {
+                        // Success is silent: the saved row showing "Ready" and
+                        // the folder lists filling in are confirmation enough.
+                    } else wq_alert(resultHost, @"hotd0g Still Can't Connect",
                         [NSString stringWithFormat:@"The carrier is saved, but hotd0g could not list a folder: %@\n\nOn iOS 18/17 the build must be signed with com.apple.developer.siri; without it the kernel interrupts the XPC connection (4097). See Log for details.", status]);
                 });
             });
