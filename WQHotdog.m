@@ -1246,6 +1246,22 @@ int64_t wq_hotdog_token(NSString *path)
         wq_hd_note_failure(canonical);
         return -2;
     }
+    // Every forged route needs the carrier, and the plain bookmark can only be
+    // made for a path we can already read. Without one, nothing here can
+    // work: fail at once instead of trying three routes per folder (a device
+    // log showed 1,154 identical failures, one per app folder, with Prefer
+    // hotd0g and no carrier). wq_hd_carrier logs the reason, throttled.
+    if (!wq_hd_carrier(NULL, NULL)) {
+        static NSUInteger skipped;
+        NSRecursiveLock *lock = wq_hd_lock();
+        [lock lock];
+        NSUInteger count = ++skipped;
+        [lock unlock];
+        if (count == 1 || count % 500 == 0)
+            wq_log(@"hotdog: no FileProvider carrier; skipped %lu grant(s) (latest %@)", (unsigned long)count, canonical);
+        wq_hd_note_failure(canonical);
+        return -4;
+    }
     handle = wq_hd_try_photos(canonical, &photosError);
     if (handle < 0) handle = wq_hd_try_fid(canonical, &fidError);
     if (handle < 0) handle = wq_hd_try_plain(canonical, &plainError);
