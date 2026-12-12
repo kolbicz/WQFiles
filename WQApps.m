@@ -19,6 +19,7 @@
 #import "WQAppsSupport.h"
 #import "WQArchive.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <PhotosUI/PhotosUI.h>
 #import <errno.h>
 #import <sys/mount.h>
 #import <sys/stat.h>
@@ -46,9 +47,34 @@
 
 #pragma mark - Choose Icon
 
+// An icon the user brings from Photos or Files: the centered square, drawn at
+// 256 x 256 points at scale 1, so its PNG stays far below the size the icon
+// store accepts (WQStoreIconsMaxIconBytes) whatever the source was.
+static const CGFloat kWQCustomIconSide = 256;
+static const unsigned long long kWQCustomIconMaxSourceBytes = 50ull << 20;
+
+static UIImage *WQCustomIconImage(UIImage *source)
+{
+    CGSize size = source.size;
+    if (!source || size.width < 1 || size.height < 1) return nil;
+    CGFloat side = MIN(size.width, size.height);
+    CGFloat scale = kWQCustomIconSide / side;
+    CGRect drawn = CGRectMake(-(size.width - side) / 2 * scale, -(size.height - side) / 2 * scale,
+                              size.width * scale, size.height * scale);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(kWQCustomIconSide, kWQCustomIconSide)
+                                                                               format:format];
+    UIImage *icon = [renderer imageWithActions:^(UIGraphicsImageRendererContext *__unused context) {
+        [source drawInRect:drawn];   // honors the photo's orientation
+    }];
+    return icon.CGImage ? icon : nil;
+}
+
 // Long-press an app → Choose Icon…: search the App Store by name and pick the
 // app whose icon a sideloaded copy (re-signed under another bundle id) shows.
-@interface WQIconPickerViewController : UITableViewController <UISearchBarDelegate>
+@interface WQIconPickerViewController : UITableViewController <UISearchBarDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate>
 - (instancetype)initWithBundleID:(NSString *)bundleID name:(NSString *)name;
 @end
 
@@ -94,14 +120,105 @@
     [_searchBar sizeToFit];
     self.tableView.tableHeaderView = _searchBar;
     self.tableView.rowHeight = 64;
+    // An own image, for apps the App Store doesn't have (sideloaded, removed,
+    // system extensions). Nothing leaves the device for these.
+    UIBarButtonItem *photos = [[UIBarButtonItem alloc] initWithTitle:WQLocalized(@"From Photos") style:UIBarButtonItemStylePlain
+                                                              target:self action:@selector(pickFromPhotos)];
+    UIBarButtonItem *files = [[UIBarButtonItem alloc] initWithTitle:WQLocalized(@"From Files") style:UIBarButtonItemStylePlain
+                                                             target:self action:@selector(pickFromFiles)];
+    UIBarButtonItem *space = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+    self.toolbarItems = @[photos, space, files];
     // Nothing is sent before Search is tapped: the footer saying the search
     // text goes to Apple is on screen first.
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    [self.navigationController setToolbarHidden:NO animated:NO];
 }
 
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
     if (!_results.count && !_status) [_searchBar becomeFirstResponder];
+}
+
+- (BOOL)canPickOwnImage { return !_closed && !_saving; }
+
+- (void)pickFromPhotos
+{
+    if (![self canPickOwnImage]) return;
+    [_searchBar resignFirstResponder];
+    // PHPicker runs out of process: no Photos permission is asked for.
+    PHPickerConfiguration *config = [PHPickerConfiguration new];
+    config.filter = [PHPickerFilter imagesFilter];
+    config.selectionLimit = 1;
+    PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
+{
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *provider = results.firstObject.itemProvider;
+    if (!provider) return;   // cancelled
+    if (![provider canLoadObjectOfClass:UIImage.class]) {
+        wq_alert(self, WQLocalized(@"This image can't be used as an icon."), nil);
+        return;
+    }
+    NSUInteger generation = _generation;
+    __weak typeof(self) weakSelf = self;
+    [provider loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
+        UIImage *icon = [object isKindOfClass:UIImage.class] ? WQCustomIconImage((UIImage *)object) : nil;
+        if (!icon) wq_log(@"choose icon: Photos image unusable (%@)", error.localizedDescription ?: @"no image");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf useOwnIcon:icon generation:generation];
+        });
+    }];
+}
+
+- (void)pickFromFiles
+{
+    if (![self canPickOwnImage]) return;
+    [_searchBar resignFirstResponder];
+    // A copy, not open mode: open-mode picks never come back for some
+    // install methods (README, "Picking a folder does nothing").
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+{
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    NSUInteger generation = _generation;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSNumber *bytes = nil;
+        [url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL];
+        UIImage *icon = nil;
+        if (bytes && bytes.unsignedLongLongValue <= kWQCustomIconMaxSourceBytes) {
+            NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+            icon = data.length ? WQCustomIconImage([UIImage imageWithData:data]) : nil;
+        }
+        if (!icon) wq_log(@"choose icon: %@ unusable (%@ bytes)", url.lastPathComponent, bytes ?: @"unknown");
+        [NSFileManager.defaultManager removeItemAtURL:url error:NULL];   // the picker's copy
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf useOwnIcon:icon generation:generation];
+        });
+    });
+}
+
+- (void)useOwnIcon:(UIImage *)icon generation:(NSUInteger)generation
+{
+    if (_closed || generation != _generation) return;
+    if (!icon) { wq_alert(self, WQLocalized(@"This image can't be used as an icon."), nil); return; }
+    _generation++;   // an App Store download still on its way must not win
+    [self apply:icon];
 }
 
 // Closing drops a download still on its way: it must not pick an icon after
@@ -171,7 +288,9 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
-    return WQLocalized(@"Pick the App Store app whose icon this app should show. The search text is sent to Apple.");
+    return [NSString stringWithFormat:@"%@ %@",
+            WQLocalized(@"Pick the App Store app whose icon this app should show. The search text is sent to Apple."),
+            WQLocalized(@"From Photos and From Files use an image of your own; it stays on this device.")];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
