@@ -24,6 +24,16 @@ typedef NS_ENUM(NSInteger, WQAccessRoute) {
 };
 WQAccessRoute wq_access_route(void);
 void wq_set_access_route(WQAccessRoute route);
+
+// Whether worse_query can work on this device at all: NO before iOS 26,
+// without an App Group, or after Apple patched it (iOS 27.3 beta 2+). Where
+// it is NO, hotd0g is the only access route and WQ Files lists containers
+// directly instead of running a full inode scan.
+BOOL wq_worse_query_available(void);
+// Whether this iOS build has worse_query at all (iOS 26 up to 27.3 beta 1),
+// regardless of the App Group. Where it is NO, hotd0g is the only route and
+// it needs no App Group, so a missing one must not be reported as fatal.
+BOOL wq_worse_query_supported_os(void);
 NSString *wq_log_text(void);
 
 // Picks the app group the signer actually gave us. Nil when there is none.

@@ -195,6 +195,25 @@ static NSString *wq_find_ls_store(BOOL *searched)
             [NSUserDefaults.standardUserDefaults setObject:bestPath forKey:kWQLSStoreKey];
     }
 
+    // On iOS 18/17 worse_query is unavailable, so hotd0g lists lsd's daemon
+    // folders directly (no full id scan). lsd rewrites the store on installs
+    // and updates; looking at its Caches folder now gives names on the first
+    // launch instead of after a multi-hour scan.
+    if (!wq_ls_test_daemon_search && !wq_worse_query_available()) {
+        NSArray<NSString *> *daemons = wq_enumerate(@"/private/var/mobile/Containers/Data/InternalDaemon", 0, nil, nil);
+        if (daemons) {
+            if (searched) *searched = YES;
+            for (NSString *container in daemons) {
+                NSString *caches = [container stringByAppendingPathComponent:@"Library/Caches"];
+                NSArray<NSString *> *items = wq_list(caches, NULL);
+                for (NSString *name in [items sortedArrayUsingSelector:@selector(compare:)]) {
+                    if (![name hasPrefix:@"com.apple.LaunchServices-"] || ![name hasSuffix:@".csstore"]) continue;
+                    wq_ls_consider_candidate([caches stringByAppendingPathComponent:name], &bestPath, &best, seen);
+                }
+            }
+        }
+    }
+
     // Listing the daemon containers is a full id scan (minutes, and it asks
     // first); the database is found by the container scan among the newest
     // ids and remembered, so names only use the remembered location.

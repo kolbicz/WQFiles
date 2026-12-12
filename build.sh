@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds WQFiles.ipa (arm64, ad-hoc signed with the App Group entitlement;
 # re-sign with your sideloading tool, keeping an App Group).
-# The app policy is iOS 26.0 or later; the SDK version is intentionally not the
+# The app policy is iOS 16.0 or later; the SDK version is intentionally not the
 # deployment target. Set WQFILES_FINAL_IPA to override the publication path.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
-MINIMUM_IOS_VERSION=26.0
+MINIMUM_IOS_VERSION=16.0
 FINAL_IPA=${WQFILES_FINAL_IPA:-WQFiles.ipa}
 
 # Publish only after the host regression suite passes. The packaged artifact
@@ -67,8 +67,14 @@ EXPECTED_BUNDLE_ID=$(plist_value CFBundleIdentifier Info.plist)
 EXPECTED_VERSION=$(plist_value CFBundleShortVersionString Info.plist)
 EXPECTED_BUILD=$(plist_value CFBundleVersion Info.plist)
 EXPECTED_MINIMUM_OS=$(plist_value MinimumOSVersion Info.plist)
-APP_GROUP=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' entitlements.plist)
-[[ -n "$APP_GROUP" ]] || fail "entitlements.plist has no App Group"
+# The default signature keeps the App Group needed by worse_query. For hotd0g
+# the app also needs com.apple.developer.siri: sign with a Siri-enabled
+# profile and WQ_ENTITLEMENTS=entitlements-hotd0g.plist (or add the same key in
+# the sideloading tool's Custom Entitlements).
+ENTITLEMENTS=${WQ_ENTITLEMENTS:-$ROOT/entitlements.plist}
+[[ -f "$ENTITLEMENTS" ]] || fail "entitlements file not found: $ENTITLEMENTS"
+APP_GROUP=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$ENTITLEMENTS")
+[[ -n "$APP_GROUP" ]] || fail "$(basename "$ENTITLEMENTS") has no App Group"
 # WQ Files' folder (Backups, AppBackups) shows in the Files app only with both
 # keys on; 0.9.12 and 0.9.13 shipped without it.
 for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
@@ -173,7 +179,7 @@ if compgen -G "$ROOT/RELEASE_NOTES_*.md" >/dev/null; then
     cp "$ROOT"/RELEASE_NOTES_*.md "$APP/ReleaseNotes/"
 fi
 plutil -convert binary1 "$APP/Info.plist"
-codesign -f -s - --entitlements entitlements.plist "$APP"
+codesign -f -s - --entitlements "$ENTITLEMENTS" "$APP"
 
 validate_app() {
     local app_path=$1

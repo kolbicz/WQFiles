@@ -14,6 +14,7 @@
 #import "WQAccess.h"
 #import "WQLaunchServices.h"
 #import "WQHealth.h"
+#import "WQHotdog.h"
 #import "WQCore.h"
 #import "WQAppsSupport.h"
 #import "WQArchive.h"
@@ -283,11 +284,17 @@ static const NSUInteger kWQCompareShown = 300;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:WQLocalizedNullable(@"Restore…")
         style:UIBarButtonItemStylePlain target:self action:@selector(restoreTapped)];
     if (!_kinds.count) {
-        UIContentUnavailableConfiguration *config = [UIContentUnavailableConfiguration emptyConfiguration];
-        config.image = [UIImage systemImageNamed:@"checkmark.circle"];
-        config.text = WQLocalized(@"Nothing Differs");
-        config.secondaryText = WQLocalizedFormat(@"The current data matches the backup from %@.", _label);
-        self.contentUnavailableConfiguration = config;
+        NSString *title = WQLocalized(@"Nothing Differs");
+        NSString *detail = WQLocalizedFormat(@"The current data matches the backup from %@.", _label);
+        if (@available(iOS 17.0, *)) {
+            UIContentUnavailableConfiguration *config = [UIContentUnavailableConfiguration emptyConfiguration];
+            config.image = [UIImage systemImageNamed:@"checkmark.circle"];
+            config.text = title;
+            config.secondaryText = detail;
+            self.contentUnavailableConfiguration = config;
+        } else {
+            self.tableView.backgroundView = wq_empty_state_view(@"checkmark.circle", title, detail);
+        }
     }
 }
 
@@ -1496,15 +1503,24 @@ static BOOL wq_dir_size_cancellable(NSString *dir, NSString *taskID, WQScanCance
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
     // A resized iPad window moves the tab bar between top and bottom, and
     // with it the place for the "Last scanned" line.
-    [self registerForTraitChanges:@[UITraitHorizontalSizeClass.class]
-                      withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *__unused previous) {
-        [environment scanTaskChanged:nil];
-    }];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitHorizontalSizeClass.class]
+                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *__unused previous) {
+            [environment scanTaskChanged:nil];
+        }];
+    }
     [self scanTaskChanged:nil];
     if (!_scanTask.running && !_scanTask.userPaused && (!_scanTask.result || _scanTask.interrupted)) {
         _resumeScan = _scanTask.interrupted;
         [self scan];
     }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+    [super traitCollectionDidChange:previous];
+    if (previous && previous.horizontalSizeClass != self.traitCollection.horizontalSizeClass)
+        [self scanTaskChanged:nil];
 }
 
 // Pull to refresh: rescan the containers instead of reusing the shared scan,
@@ -1746,7 +1762,9 @@ static void WQAppScanWatch(WQScanCancellation *cancellation, NSUInteger lastSeri
             return a.bytes > b.bytes ? NSOrderedAscending : (a.bytes < b.bytes ? NSOrderedDescending : NSOrderedSame);
         }];
         NSString *note = nil;
-        if (!wq_app_group()) note = WQLocalized(@"WQ Files has no App Group, so it can't open other apps' folders. Re-sign it with a tool that keeps the App Group (see Signing in the README).");
+        if (!wq_app_group() && wq_worse_query_supported_os()) note = WQLocalized(@"WQ Files has no App Group, so it can't open other apps' folders. Re-sign it with a tool that keeps the App Group (see Signing in the README).");
+        else if (!containers && !wq_worse_query_available())
+            note = WQLocalizedFormat(@"Apps aren't listed: on this iOS version hotd0g is the only access route and it couldn't list them (%@). Sign WQ Files with the Siri entitlement, then use Settings → Troubleshooting → hotd0g Local Setup.", wq_hotdog_status());
         else if (!containers && wq_full_scan_was_declined()) note = WQLocalized(@"Apps aren't listed yet: this needs a scan of all files. Pull down to start it.");
         else if (!containers) note = WQLocalized(@"Container enumeration failed. See Log for the statfs/inode reason.");
         else if (!containers.count) note = WQLocalized(@"No app containers were found. Refresh, and check Log for the enumeration reason.");

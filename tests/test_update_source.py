@@ -82,7 +82,7 @@ class UpdateSourceTests(unittest.TestCase):
             ("identity", {"CFBundleIdentifier": "wrong.example"}),
             ("version", {"CFBundleShortVersionString": "9.9"}),
             ("build", {"CFBundleVersion": "99"}),
-            ("minimum OS", {"MinimumOSVersion": "17.0"}),
+            ("minimum OS", {"MinimumOSVersion": "15.0"}),
         )
         for label, change in cases:
             with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:

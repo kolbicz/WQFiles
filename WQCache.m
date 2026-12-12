@@ -647,15 +647,24 @@ static NSString *WQCacheSelectionKey(WQCacheItem *item)
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
     // A resized iPad window moves the tab bar between top and bottom, and
     // with it the place for the "Last scanned" line.
-    [self registerForTraitChanges:@[UITraitHorizontalSizeClass.class]
-                      withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *__unused previous) {
-        [environment scanTaskChanged:nil];
-    }];
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitHorizontalSizeClass.class]
+                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *__unused previous) {
+            [environment scanTaskChanged:nil];
+        }];
+    }
     [self scanTaskChanged:nil];
     if (!_scanTask.running && !_scanTask.userPaused && (!_scanTask.result || _scanTask.interrupted)) {
         _resumeScan = _scanTask.interrupted;
         [self scan];
     }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+    [super traitCollectionDidChange:previous];
+    if (previous && previous.horizontalSizeClass != self.traitCollection.horizontalSizeClass)
+        [self scanTaskChanged:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated

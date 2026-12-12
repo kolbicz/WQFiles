@@ -34,6 +34,11 @@ BOOL wq_refuse_if_deleting_off(UIViewController *host);
 // text and raw data (names, keys, error strings) as WQVerbatim(text) so it is
 // shown exactly and never looked up a second time.
 UIAlertController *wq_alert_controller(NSString *_Nullable title, NSString *_Nullable message, UIAlertControllerStyle style);
+
+// Simple centered empty-state view for iOS 16, where
+// UIContentUnavailableConfiguration is unavailable. The iOS 17+ code path
+// uses the system configuration instead.
+UIView *wq_empty_state_view(NSString *_Nullable symbol, NSString *_Nullable title, NSString *_Nullable subtitle);
 UIAlertAction *wq_alert_action(NSString *title, UIAlertActionStyle style, void (^_Nullable handler)(UIAlertAction *));
 NSString *wq_size_text(unsigned long long size);
 // "WQ Files <version> (<build>)".

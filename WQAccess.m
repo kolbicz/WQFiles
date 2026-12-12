@@ -29,6 +29,7 @@
 #import <sys/clonefile.h>
 #import <sys/stat.h>
 #import <sys/mount.h>
+#import <sys/sysctl.h>
 #import <sys/xattr.h>
 #import <unistd.h>
 #import <xpc/xpc.h>
@@ -196,10 +197,14 @@ static NSString *wq_group_root(NSString *group)
     }
     NSString *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group].path;
     NSString *root = nil;
+    // worse_query does not exist before iOS 26: asking costs queries and logs
+    // a scary "token didn't say which folder" line for a route that cannot
+    // work. Go straight to the container manager / NSFileManager answer.
+    BOOL canAskTokens = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26;
     // 1. The folder access tokens are really issued for decides (#65).
     //    Under LiveContainer, NSFileManager's answer is a stand-in for every
     //    group except the one LiveContainer itself uses.
-    NSString *tokenRoot = wq_token_group_root(group);
+    NSString *tokenRoot = canAskTokens ? wq_token_group_root(group) : nil;
     if (tokenRoot && wq_is_dir(tokenRoot)) {
         root = tokenRoot;
         if (!path.length) wq_log(@"App group %@: NSFileManager gives no folder; access tokens are issued for %@", group, tokenRoot);
@@ -208,7 +213,7 @@ static NSString *wq_group_root(NSString *group)
         else wq_log(@"App group %@: access tokens are issued for its folder", group);
     } else if (tokenRoot) {
         wq_log(@"App group %@: tokens are issued for %@, but it can't be reached (%@)", group, tokenRoot, wq_errno(errno));
-    } else {
+    } else if (canAskTokens) {
         wq_log(@"App group %@: an access token didn't say which folder it is for", group);
     }
     // 2. Without a usable token answer: the container manager's path.
@@ -256,7 +261,8 @@ NSString *wq_app_group(void)
         for (id candidate in groups) {
             if (![candidate isKindOfClass:NSString.class]) continue;
             NSString *fm = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:candidate].path;
-            NSString *token = wq_token_group_root(candidate);
+            BOOL canAsk = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26;
+            NSString *token = canAsk ? wq_token_group_root(candidate) : nil;
             BOOL agrees = fm.length && token && [token isEqualToString:WQCanonicalVarPath(fm)];
             if (agrees) [ordered insertObject:candidate atIndex:0]; else [ordered addObject:candidate];
             if (agrees) break;
@@ -267,7 +273,10 @@ NSString *wq_app_group(void)
             NSString *root = wq_group_root(candidate);
             if (root) {
                 group = candidate;
-                if (!WQRecoverCacheSwapAtPath([root stringByAppendingPathComponent:@"Library"]))
+                // The Caches swap belongs to worse_query. On iOS 17/18 the
+                // technique does not exist there, so never touch the folder.
+                if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 &&
+                    !WQRecoverCacheSwapAtPath([root stringByAppendingPathComponent:@"Library"]))
                     wq_log(@"App-group cache recovery requires attention; preserved contents retained: %@ (%@)", root, wq_errno(errno));
                 break;
             }
@@ -376,8 +385,12 @@ BOOL wq_system_areas_reachable(void)
 {
     // worse_query reaches System Data, the system groups and the App Groups
     // parent only on iOS 27; on iOS 26 it reaches the individual app,
-    // extension, daemon and app group containers.
-    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
+    // extension, daemon and app group containers. hotd0g never reaches
+    // /private/var/containers (its roots are all under /private/var/mobile),
+    // so where worse_query doesn't exist (iOS 16-18, patched 27.3 beta 2+)
+    // these areas must not be offered either. OS check only: the UI asks on
+    // the main thread, before the App Group has been resolved.
+    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 && wq_worse_query_supported_os();
 }
 
 // What Library looks like when the Caches swap can't be undone, for the Log:
@@ -423,6 +436,9 @@ static void wq_log_recovery_failure(NSString *libraryPath, int error, NSString *
 
 static int64_t wq_query(NSString *target, BOOL altFlags)
 {
+    // worse_query does not exist before iOS 26. Never touch its App Group
+    // cache swap there: on iOS 17/18 hotd0g is the only route.
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) return -1;
     NSString *group = wq_app_group();
     if (!group) return -1;
     NSFileManager *files = NSFileManager.defaultManager;
@@ -554,11 +570,104 @@ WQAccessRoute wq_access_route(void)
     return (WQAccessRoute)v;
 }
 
+static NSString *wq_access_route_label(WQAccessRoute route)
+{
+    return route == WQAccessRoutePreferHotdog ? @"prefer hotd0g"
+         : route == WQAccessRouteWorseQueryOnly ? @"worse_query only" : @"automatic";
+}
+
 void wq_set_access_route(WQAccessRoute route)
 {
     [NSUserDefaults.standardUserDefaults setInteger:route forKey:kWQAccessRoutePref];
-    wq_log(@"grant: access route set to %@", route == WQAccessRoutePreferHotdog ? @"prefer hotd0g"
-           : route == WQAccessRouteWorseQueryOnly ? @"worse_query only" : @"automatic");
+    wq_log(@"grant: access route set to %@", wq_access_route_label(route));
+}
+
+// A consumed hotd0g token, kept only when it really opens the target.
+static int64_t wq_hotdog_grant_handle(NSString *key)
+{
+    int64_t handle = wq_hotdog_token(key);
+    if (handle >= 0 && !wq_grant_opens(key)) {
+        wq_release_handle(handle);
+        return -1;
+    }
+    return handle;
+}
+
+#ifdef WQ_ACCESS_TESTING
+// Tests override the platform answer so one build can exercise both routes.
+// Default "available" keeps every older scan fixture on its original path.
+static int wq_test_worse_query_available_override = 1;
+static NSArray<NSString *> *(^wq_test_hotdog_enumerator)(NSString *);
+
+void wq_test_set_worse_query_available(BOOL available)
+{
+    wq_test_worse_query_available_override = available ? 1 : 0;
+}
+
+void wq_test_set_hotdog_enumerator(NSArray<NSString *> *(^enumerator)(NSString *))
+{
+    wq_test_hotdog_enumerator = [enumerator copy];
+}
+#endif
+
+// Whether worse_query can work here at all. It does not exist before iOS 26,
+// needs an App Group for its token cache, and Apple patched it in iOS 27.3
+// beta 2. Where this is NO, hotd0g is the only route and a full inode scan
+// would find folders it cannot open.
+BOOL wq_worse_query_available(void)
+{
+#ifdef WQ_ACCESS_TESTING
+    if (wq_test_worse_query_available_override >= 0)
+        return wq_test_worse_query_available_override == 1;
+#endif
+    if (!wq_worse_query_supported_os()) return NO;
+    return wq_app_group() != nil;
+}
+
+BOOL wq_worse_query_supported_os(void)
+{
+#ifdef WQ_ACCESS_TESTING
+    if (wq_test_worse_query_available_override >= 0)
+        return wq_test_worse_query_available_override == 1;
+#endif
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            NSString *version = NSProcessInfo.processInfo.operatingSystemVersionString ?: @"older iOS";
+            wq_log(@"grant: %@ is below iOS 26, where worse_query does not exist; only hotd0g is used (selected route: %@)",
+                   version, wq_access_route_label(wq_access_route()));
+        });
+        return NO;
+    }
+    static BOOL patched;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        char build[32] = {0};
+        size_t len = sizeof build - 1;
+        BOOL have = sysctlbyname("kern.osversion", build, &len, NULL, 0) == 0;
+        patched = have && WQWorseQueryPatchedBuild(@(build));
+    });
+    return !patched;
+}
+
+// The direct listing hotd0g enables: once the container parent is granted it
+// is an ordinary readable folder, so no inode scan is needed.
+static NSArray<NSString *> *wq_direct_container_children(NSString *base)
+{
+#ifdef WQ_ACCESS_TESTING
+    if (wq_test_hotdog_enumerator) return wq_test_hotdog_enumerator(base);
+#endif
+    // The route preference only applies where worse_query can actually work.
+    // On iOS 17/18 (and patched 27.3+) "worse_query only" would otherwise
+    // leave the app with no access at all.
+    if (wq_worse_query_available() && wq_access_route() == WQAccessRouteWorseQueryOnly) {
+        wq_log(@"enumerate %@: Access Route is 'worse_query only'; not trying hotd0g", base);
+        return nil;
+    }
+    if (!wq_hotdog_supports(base)) return nil;
+    NSArray<NSString *> *direct = wq_hotdog_list_dir(base);
+    if (!direct) wq_log(@"enumerate %@: hotd0g could not list it (%@)", base, wq_hotdog_status());
+    return direct;
 }
 
 // Callers ask for a grant after a denied call and then still branch on that
@@ -596,85 +705,101 @@ static BOOL wq_grant_unchecked(NSString *path)
         [gGrantOrder removeObjectAtIndex:0];
     }
     struct stat st;
-    if (lstat(key.fileSystemRepresentation, &st) != 0) {
-        [gGrantLock unlock];
-        return NO;  // worse_query needs an existing target
-    }
     WQAccessRoute route = wq_access_route();
+    BOOL worsened = wq_worse_query_available();
+    // On iOS 17/18 worse_query is unavailable, so the "worse_query only"
+    // preference cannot be honored; hotd0g is the only way to open anything.
+    BOOL hotdog = wq_hotdog_supports(key) && (worsened || route != WQAccessRouteWorseQueryOnly);
+    if (lstat(key.fileSystemRepresentation, &st) != 0) {
+        int statError = errno;
+        int64_t handle = -1;
+        // worse_query needs an existing, statable target. hotd0g does not:
+        // LocalStorage can walk from a reachable ancestor by inode, and the
+        // Photos provider only needs the requested path. Do not let the early
+        // lstat gate prevent exactly the denied paths hotd0g is meant to reach.
+        if ((statError == EPERM || statError == EACCES) && hotdog)
+            handle = wq_hotdog_grant_handle(key);
+        if (handle >= 0) {
+            gGrants[key] = @(handle);
+            [gGrantOrder addObject:key];
+        }
+        [gGrantLock unlock];
+        return handle >= 0;
+    }
     int64_t handle = -1;
-    // Prefer hotd0g: try it before worse_query, so its grant can be exercised
-    // even on a device where worse_query still works. worse_query below still
-    // covers whatever hotd0g can't reach.
-    if (route == WQAccessRoutePreferHotdog && wq_hotdog_supports(key)) {
-        handle = wq_hotdog_token(key);
-        if (handle >= 0 && !wq_grant_opens(key)) { wq_release_handle(handle); handle = -1; }
+    BOOL triedHotdog = NO;
+    // On iOS 18/17 (and anywhere worse_query is patched away) hotd0g is the
+    // only working route, so try it first and don't spend a query on
+    // worse_query. Prefer hotd0g always tries it first.
+    if (hotdog && (route == WQAccessRoutePreferHotdog || !worsened)) {
+        handle = wq_hotdog_grant_handle(key);
+        triedHotdog = YES;
     }
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
     // token can also be issued and consumed yet not open the target (seen on
     // 27.0.1 with an AltStore app group): check, and then try the other flags.
     // The set that works is remembered for the rest of the run.
-    static int preferAlt = -1;
-    BOOL altFirst = preferAlt >= 0 ? (BOOL)preferAlt : !wq_system_areas_reachable();
-    BOOL ranWorseQuery = NO;
-    if (handle < 0) { handle = wq_query(key, altFirst); ranWorseQuery = YES; }
-    // A broken access cache refuses every folder until it is repaired: do
-    // what Settings → Reset Access Cache does (nothing is deleted; anything
-    // in the way is renamed aside), at most once a minute, and ask again.
-    if (handle == -5) {
-        static CFAbsoluteTime lastRepair;
-        if (CFAbsoluteTimeGetCurrent() - lastRepair > 60) {
-            lastRepair = CFAbsoluteTimeGetCurrent();
-            NSString *error = nil;
-            BOOL repaired = wq_reset_access_cache(&error);
-            wq_log(@"grant: access cache repaired automatically%@", repaired ? @"" : [@" — FAILED: " stringByAppendingString:error ?: @"?"]);
-            if (repaired) handle = wq_query(key, altFirst);
+    if (handle < 0 && worsened) {
+        static int preferAlt = -1;
+        BOOL altFirst = preferAlt >= 0 ? (BOOL)preferAlt : !wq_system_areas_reachable();
+        BOOL ranWorseQuery = NO;
+        handle = wq_query(key, altFirst);
+        ranWorseQuery = YES;
+        // A broken access cache refuses every folder until it is repaired: do
+        // what Settings → Reset Access Cache does (nothing is deleted; anything
+        // in the way is renamed aside), at most once a minute, and ask again.
+        if (handle == -5) {
+            static CFAbsoluteTime lastRepair;
+            if (CFAbsoluteTimeGetCurrent() - lastRepair > 60) {
+                lastRepair = CFAbsoluteTimeGetCurrent();
+                NSString *error = nil;
+                BOOL repaired = wq_reset_access_cache(&error);
+                wq_log(@"grant: access cache repaired automatically%@", repaired ? @"" : [@" — FAILED: " stringByAppendingString:error ?: @"?"]);
+                if (repaired) handle = wq_query(key, altFirst);
+            }
         }
-    }
-    BOOL usedAlt = altFirst;
-    if (handle >= 0 && !wq_grant_opens(key)) {
-        static BOOL logged;
-        if (!logged) {
-            logged = YES;
-            wq_log(@"grant: the token for %@ doesn't open it (%@ query flags); trying the other flags", key,
-                   altFirst ? @"alternative" : @"standard");
+        BOOL usedAlt = altFirst;
+        if (handle >= 0 && !wq_grant_opens(key)) {
+            static BOOL logged;
+            if (!logged) {
+                logged = YES;
+                wq_log(@"grant: the token for %@ doesn't open it (%@ query flags); trying the other flags", key,
+                       altFirst ? @"alternative" : @"standard");
+            }
+            wq_release_handle(handle);
+            handle = -8;
         }
-        wq_release_handle(handle);
-        handle = -8;
-    }
-    if (handle < 0 && handle != -1 && handle != -2) {
-        int64_t alt = wq_query(key, !altFirst);
-        if (alt >= 0 && !wq_grant_opens(key)) {
-            wq_release_handle(alt);
-            alt = -8;
+        if (handle < 0 && handle != -1 && handle != -2) {
+            int64_t alt = wq_query(key, !altFirst);
+            if (alt >= 0 && !wq_grant_opens(key)) {
+                wq_release_handle(alt);
+                alt = -8;
+            }
+            if (alt >= 0) {
+                handle = alt;
+                usedAlt = !altFirst;
+            }
         }
-        if (alt >= 0) {
-            handle = alt;
-            usedAlt = !altFirst;
+        // Decided once, by the first grant that works: some targets refuse to
+        // open for their own reasons, and a per-target fallback already covers
+        // the rest, so flipping the preference back and forth only costs queries.
+        if (ranWorseQuery && handle >= 0 && preferAlt < 0) {
+            preferAlt = usedAlt;
+            if (usedAlt != !wq_system_areas_reachable())
+                wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
         }
-    }
-    // Decided once, by the first grant that works: some targets refuse to
-    // open for their own reasons, and a per-target fallback already covers
-    // the rest, so flipping the preference back and forth only costs queries.
-    if (ranWorseQuery && handle >= 0 && preferAlt < 0) {
-        preferAlt = usedAlt;
-        if (usedAlt != !wq_system_areas_reachable())
-            wq_log(@"grant: the %@ query flags work on this device", usedAlt ? @"alternative" : @"standard");
     }
     // Second route when worse_query can't reach a path it should: hotd0g.
     // Only in Automatic (Prefer hotd0g already tried it first; worse_query
     // only disables it), for existing targets (lstat above already returned
     // for missing ones) under the roots it covers, and only after worse_query
-    // failed, so the success path and its timing are unchanged. The daemon is
-    // asked at most once per grant; a connect that fails is remembered, so
-    // this is a single round trip, not a stall on every refused path. This is
-    // what keeps WQ Files working on iOS 27.3, where worse_query is patched.
-    if (handle < 0 && route == WQAccessRouteAuto && wq_hotdog_supports(key)) {
+    // failed, so the success path and its timing are unchanged. This is what
+    // keeps WQ Files working on iOS 27.3, where worse_query is patched.
+    if (handle < 0 && hotdog && !triedHotdog) {
         static dispatch_once_t announced;
         dispatch_once(&announced, ^{ wq_log(@"grant: worse_query refused a reachable path; trying hotd0g"); });
-        int64_t hd = wq_hotdog_token(key);
-        if (hd >= 0 && !wq_grant_opens(key)) { wq_release_handle(hd); hd = -1; }
-        if (hd >= 0) handle = hd;
+        handle = wq_hotdog_grant_handle(key);
     }
     if (handle >= 0) {  // failures are retried next time
         gGrants[key] = @(handle);
@@ -3611,6 +3736,34 @@ NSArray<NSString *> *wq_enumerate(NSString *dir, int64_t maxInode, WQScanCancell
 {
     if (cancellation.isCancelled) return nil;
     NSString *base = wq_norm(dir);  // /private/var/... form
+    if (maxInode <= 0 && !wq_worse_query_available()) {
+        // iOS 18/17 and patched iOS 27.3+: hotd0g lists the container parents
+        // directly. A full id scan would take hours and then every folder it
+        // found would still refuse to open, so never ask for one here.
+        NSArray<NSString *> *direct = wq_direct_container_children(base);
+        if (!direct) direct = wq_list(base, NULL);
+        if (direct) {
+            if (progress) progress(1, 1, direct.count);
+            return direct;
+        }
+        wq_log(@"enumerate %@: worse_query is unavailable and hotd0g can't list it (%@; route %@); not scanning",
+               dir, wq_hotdog_status(), wq_access_route_label(wq_access_route()));
+        return nil;
+    }
+    // iOS 26/27 with Prefer hotd0g: when hotd0g works it lists the container
+    // parents directly, the same way as on iOS 18, instead of the app
+    // database or a full id scan (most of an hour the first time). When it
+    // can't (no Siri signature, no carrier), fall through to the usual path.
+    if (maxInode <= 0 && wq_access_route() == WQAccessRoutePreferHotdog && wq_hotdog_supports(base)) {
+        NSArray<NSString *> *direct = wq_direct_container_children(base);
+        if (direct.count) {
+            wq_log(@"enumerate %@: listed %lu items through hotd0g (Prefer hotd0g); no scan needed",
+                   dir, (unsigned long)direct.count);
+            if (progress) progress(1, 1, direct.count);
+            return direct;
+        }
+        wq_log(@"enumerate %@: Prefer hotd0g couldn't list it (%@); using worse_query's listing", dir, wq_hotdog_status());
+    }
     struct stat baseStat = {0};
     int baseError = lstat(base.fileSystemRepresentation, &baseStat);
     if (baseError == 0 && !S_ISDIR(baseStat.st_mode)) {
@@ -3699,6 +3852,9 @@ BOOL wq_stat(NSString *path, struct stat *st)
     if (lstat(path.fileSystemRepresentation, st) == 0) return YES;
     if (!wq_is_denied(errno)) return NO;
     if (wq_grant(path.stringByDeletingLastPathComponent) && lstat(path.fileSystemRepresentation, st) == 0) return YES;
+    // A folder extension normally covers its children; a grant for the file
+    // itself is the fallback for providers that scope per inode (LocalStorage).
+    if (wq_grant(path) && lstat(path.fileSystemRepresentation, st) == 0) return YES;
     return NO;
 }
 

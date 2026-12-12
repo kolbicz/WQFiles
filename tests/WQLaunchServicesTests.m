@@ -474,6 +474,10 @@ NSData *wq_read(NSString *path, NSUInteger maxBytes, NSString **errorText)
     return data;
 }
 
+// The production store discovery asks whether worse_query exists. These
+// fixtures exercise the older scan/database paths, so answer "yes".
+BOOL wq_worse_query_available(void) { return YES; }
+
 NSArray<NSString *> *wq_enumerate(NSString *__unused dir, int64_t __unused maxInode,
                                    WQScanCancellation *__unused cancellation,
                                    void (^__unused progress)(int64_t, int64_t, NSUInteger))

@@ -12,6 +12,7 @@
 #import "WQStoreIconsSupport.h"
 #import <fcntl.h>
 #import <ImageIO/ImageIO.h>
+#import <objc/message.h>
 #import <sys/sysctl.h>
 #import <sys/utsname.h>
 #import "WQCore.h"
@@ -172,6 +173,45 @@ static UIImage *wq_real_icon(NSString *bundleID)
         if (!seen && placeholders.count < 8) [placeholders addObject:current];
     }
     return wq_icon_fingerprints_match(fp, current) ? nil : raw;
+}
+
+// LaunchServices stores a copy of every icon for SpringBoard. On releases
+// where UIKit only hands out the placeholder, -[LSApplicationProxy
+// iconDataForVariant:] can still return the rendered icon data. It is private
+// and absent/refused on some releases, so every call is optional and guarded;
+// nil simply falls through to the bundle/App Store paths.
+static UIImage *wq_ls_proxy_icon(NSString *bundleID)
+{
+    static NSUInteger notes;
+    Class cls = NSClassFromString(@"LSApplicationProxy");
+    SEL factory = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    if (!cls || ![cls respondsToSelector:factory]) return nil;
+    id proxy = ((id (*)(id, SEL, id))objc_msgSend)(cls, factory, bundleID);
+    if (!proxy) return nil;
+    SEL plain = NSSelectorFromString(@"iconDataForVariant:");
+    SEL withOptions = NSSelectorFromString(@"iconDataForVariant:withOptions:");
+    for (NSNumber *variant in @[@2, @1, @0]) {
+        id data = nil;
+        @try {
+            if ([proxy respondsToSelector:plain])
+                data = ((id (*)(id, SEL, int))objc_msgSend)(proxy, plain, variant.intValue);
+            else if ([proxy respondsToSelector:withOptions])
+                data = ((id (*)(id, SEL, int, id))objc_msgSend)(proxy, withOptions, variant.intValue, nil);
+        } @catch (NSException *__unused ex) {
+            return nil;
+        }
+        if (![data isKindOfClass:NSData.class] || [data length] < 64) continue;
+        UIImage *image = [UIImage imageWithData:data];
+        if (!image.CGImage) continue;
+        @synchronized (wq_icon_notes_lock()) {
+            if (notes < 4) {
+                notes++;
+                wq_log(@"icon: %@: LaunchServices iconData v%@ (%lu bytes)", bundleID, variant, (unsigned long)[data length]);
+            }
+        }
+        return image;
+    }
+    return nil;
 }
 
 // The icon from the app's own bundle, for when iOS only hands out its
@@ -866,12 +906,13 @@ static UIImage *wq_app_icon_found(NSString *bundleID, BOOL *found)
     UIImage *chosen = wq_chosen_icon(bundleID);
     UIImage *system = chosen ? nil : wq_real_icon(appID);
     if (system && background) wq_icon_note(bundleID, @"iOS returned an icon");
-    UIImage *raw = chosen ?: system ?: (background ? wq_bundle_icon(appID) : nil);
+    UIImage *lsProxy = (background && !chosen && !system) ? wq_ls_proxy_icon(appID) : nil;
+    UIImage *raw = chosen ?: system ?: lsProxy ?: (background ? wq_bundle_icon(appID) : nil);
     NSArray *parts = [appID componentsSeparatedByString:@"."];
     for (NSInteger n = (NSInteger)parts.count - 1; !raw && n >= 3; n--)
     {
         NSString *parent = [[parts subarrayWithRange:NSMakeRange(0, (NSUInteger)n)] componentsJoinedByString:@"."];
-        raw = wq_real_icon(parent) ?: (background ? wq_bundle_icon(parent) : nil);
+        raw = wq_real_icon(parent) ?: (background ? (wq_ls_proxy_icon(parent) ?: wq_bundle_icon(parent)) : nil);
     }
     if (!raw && [appID isEqualToString:bundleID]) raw = wq_store_icon(bundleID, background);
     UIImage *icon = raw ? wq_round_icon(raw) : wq_service_tile(bundleID);
@@ -984,6 +1025,52 @@ BOOL wq_refuse_if_deleting_off(UIViewController *host)
     [alert addAction:wq_alert_action(@"OK", UIAlertActionStyleDefault, nil)];
     [host presentViewController:alert animated:YES completion:nil];
     return YES;
+}
+
+UIView *wq_empty_state_view(NSString *symbol, NSString *title, NSString *subtitle)
+{
+    UIView *container = [UIView new];
+    NSMutableArray<UIView *> *views = [NSMutableArray array];
+    if (symbol.length) {
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
+        icon.tintColor = UIColor.secondaryLabelColor;
+        icon.contentMode = UIViewContentModeScaleAspectFit;
+        icon.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:40 weight:UIImageSymbolWeightRegular];
+        [views addObject:icon];
+    }
+    if (title.length) {
+        UILabel *label = [UILabel new];
+        label.text = title;
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+        label.adjustsFontForContentSizeCategory = YES;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+        [views addObject:label];
+    }
+    if (subtitle.length) {
+        UILabel *label = [UILabel new];
+        label.text = subtitle;
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        label.adjustsFontForContentSizeCategory = YES;
+        label.textColor = UIColor.secondaryLabelColor;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+        [views addObject:label];
+    }
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 8;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.centerYAnchor constraintEqualToAnchor:container.centerYAnchor],
+        [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:container.leadingAnchor constant:24],
+        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-24],
+        [stack.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
+        [stack.widthAnchor constraintLessThanOrEqualToConstant:320],
+    ]];
+    return container;
 }
 
 UIAlertController *wq_alert_controller(NSString *title, NSString *message, UIAlertControllerStyle style)
@@ -1183,11 +1270,19 @@ WQPrismPalette *wq_prism_palette(BOOL dark)
         }
         _glows = glows;
         [self updateColors];
-        [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
+        if (@available(iOS 17.0, *))
+            [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withAction:@selector(updateColors)];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateColors)
                                                    name:kWQPrismBackgroundChanged object:nil];
     }
     return self;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+    [super traitCollectionDidChange:previous];
+    if (!previous) return;
+    if (previous.userInterfaceStyle != self.traitCollection.userInterfaceStyle) [self updateColors];
 }
 
 - (void)updateColors

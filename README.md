@@ -1,15 +1,16 @@
 # Worse Query Files
 
-**WQ Files** is a file browser, app data manager and cache cleaner for iOS 26
-and 27. "WQ" stands for worse_query, the sandbox technique it is built on. It
-reaches other apps' and system containers with no jailbreak and no kernel
-exploit. Tested on iOS 26.5 to 27.3 beta 1; see [Tested devices](#tested-devices).
+**WQ Files** is a file browser, app data manager and cache cleaner for iOS 16
+and later. On iOS 26 and 27 it is built on worse_query; on iOS 16, 17 and 18, and
+on iOS 27.3 beta 2 or later, it uses **hotd0g** instead. Both are sandbox
+escapes: no jailbreak and no kernel exploit. See [Access routes](#access-routes).
 
 > [!WARNING]
 > **Apple patched worse_query in iOS 27.3 beta 2** (build 24C5049d). WQ Files
-> can't open other apps' folders there or on any later build, and its startup
-> check says so. It works up to iOS 27.3 beta 1 (24C5037i) and on iOS 26.0 to
-> 26.7.3. Don't update to the 27.3 beta 2 or later if you want to keep using it.
+> falls back to hotd0g there and on iOS 16/17/18. hotd0g needs a Siri-enabled
+> signature (`com.apple.developer.siri`) and a FileProvider carrier; without
+> them WQ Files still opens its own folders but not other apps' data. See
+> [Signing: hotd0g](#signing-hotd0g-ios-161718).
 
 <p align="center"><img src="screenshots/ipad-home.webp" width="520" alt="WQ Files home screen on iPad"></p>
 
@@ -23,6 +24,16 @@ takes long, later ones only check new files. Apps, backups, restores, clearing
 app data, the Cache Cleaner and the file browser work as on iOS 27. App icons
 don't: iOS 26 hands WQ Files only placeholder icons and doesn't let it read
 other apps' bundles, so apps show a placeholder (see App Store Icons below).
+
+**iOS 16, 17 and 18:** supported through hotd0g, which reaches
+`/private/var/mobile/Containers`, `/private/var/mobile/Media` and
+`/private/var/mobile/Library` (mobile-owned files). The container parents can
+be listed directly after hotd0g grants them, so App Data, Extension Data,
+Internal Daemons and App Groups appear without the hours-long
+"Scan all files?" pass. App names come from the LaunchServices database, which
+hotd0g can read on these releases. This support is experimental: it needs a
+Siri-enabled signature and a FileProvider carrier, and is not yet validated on
+every iOS 16/17/18 build. iOS 15 and older are not supported.
 
 WQ Files is available in 44 languages (see [Translations](#translations)). It follows
 the device language; **Language** in WQ Files' Settings picks another, used
@@ -39,14 +50,14 @@ Tested by the maintainer on:
 | iPad Air 5 | iPadOS 27.0.1 |
 | iPhone 14 Pro (iPhone15,2) | 26.7.1 |
 
-Users have also reported it working on iOS 26.5, 26.7.3, 27.2 and 27.3 beta 1. It does
-not work on 27.3 beta 2 or later (see above).
+Users have also reported it working on iOS 26.5, 26.7.3, 27.2 and 27.3 beta 1.
+On iOS 27.3 beta 2 or later, and on iOS 16/17/18, hotd0g is used instead; see
+[Access routes](#access-routes) for its signing requirements.
 Works on a device or iOS version not listed here? Open an issue with the Log
 (Settings → Log → Share).
 
-**Not supported:** iOS 18 and older. worse_query doesn't exist there; WQ Files shows a notice instead of scanning. On iOS 17 up to
-18.7.1, use [Cyanide](https://github.com/kolbicz/Cyanide); iOS 18.7.2 and later
-are supported by neither.
+**Not supported:** iOS 15 and older. Neither worse_query nor hotd0g is used
+there, and WQ Files shows a notice instead of scanning.
 
 ## What it opens
 
@@ -66,14 +77,78 @@ are supported by neither.
   MobileGestalt cache and the configuration-profiles (Supervision) folder.
 - **Go to Path** for any absolute path.
 
-The container parents can't be listed, so App Data, Extension Data and App
-Groups come from the LaunchServices database, which lists every installed
-app's and extension's containers. It is found once (among the newest files,
-usually within seconds) and remembered. Internal Daemons, and the app folders
-when the database can't be read, need a scan of every file id (`fsgetpath`,
-the way KAMUI does it): minutes on a well-used device the first time, so WQ
-Files asks before it starts and shows a scan window; later scans only check
-new files.
+With worse_query on iOS 26/27 the container parents can't be listed, so App
+Data, Extension Data and App Groups come from the LaunchServices database,
+which lists every installed app's and extension's containers. It is found once
+(among the newest files, usually within seconds) and remembered. Internal
+Daemons, and the app folders when the database can't be read, need a scan of
+every file id (`fsgetpath`, the way KAMUI does it): minutes on a well-used
+device the first time, so WQ Files asks before it starts and shows a scan
+window; later scans only check new files.
+
+With hotd0g (iOS 16/17/18, and patched iOS 27.3+) the parents are ordinary
+folders once granted, so they are listed directly and no full scan is asked
+for. If hotd0g can't reach them (missing carrier or Siri signature), WQ Files
+says why in the Log and in the Apps screen instead of starting a scan that
+could not open what it found.
+
+## Access routes
+
+WQ Files can reach other apps' folders through two independent sandbox
+escapes. **Settings → Troubleshooting → Access Route** picks which one is
+used; the Log shows the choice.
+
+| Route | Works on | Needs |
+|---|---|---|
+| **worse_query** (default where available) | iOS 26.0–26.7.3, iOS 27.0–27.3 beta 1 | An App Group entitlement |
+| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | `com.apple.developer.siri` in the signature, and a FileProvider carrier bookmark |
+
+**Automatic** uses worse_query where it works and falls back to hotd0g.
+**Prefer hotd0g** tries hotd0g first. **worse_query only** disables hotd0g.
+Where worse_query is unavailable (iOS 16/17/18, no App Group, or iOS 27.3 beta 2+),
+hotd0g is the only route and is tried first regardless. On iOS 16/17/18 the
+**worse_query only** choice is hidden and ignored (a persisted value shows as
+Automatic): worse_query does not exist there, so honoring it would leave the
+app unable to open any other app's folder. The Log says so once on startup.
+
+hotd0g works by connecting to Siri Shortcuts' XPC service, which resolves a
+bookmark without the access check its siblings have. Most signatures do not
+get that service: a free AltStore/SideStore certificate, for example, is
+interrupted with XPC error 4097. WQ Files checks the entitlement and says so in
+**Settings → Troubleshooting → hotd0g Local Setup** and in the Log
+(`siri=0 dev=0`). A development-signed build may also work (`dev=1`).
+
+### What hotd0g reaches
+
+hotd0g's two primitives (PhotosFileProvider path traversal and LocalStorage
+`fid=<inode>`) are limited to the mobile user's tree:
+
+| Path | Reachable | Contains |
+|---|---|---|
+| `/private/var/mobile` | yes | the mobile home itself; Documents, tmp and anything else mobile-owned |
+| `/private/var/mobile/Containers` | yes | app data, extension data, internal daemons, app groups |
+| `/private/var/mobile/Media` | yes | DCIM, PhotoData, Books, downloads |
+| `/private/var/mobile/Library` | yes | Mail, Messages, Safari, Notes, Preferences, caches, Mobile Documents |
+| `/private/var/containers/Bundle/Application` | **no** | app bundles (`Info.plist`, `Assets.car`, icon PNGs) |
+| `/private/var/containers/Data/System` | **no** | System Data |
+| `/private/var/containers/Shared/SystemGroup` | **no** | system groups, including lsd's icon cache |
+| `/private/var/db`, `/private/var/root`, `/Applications` | **no** | outside the mobile tree / root-owned |
+
+A token does not bypass Unix permissions: root-owned files under those mobile
+roots stay unreadable, and hotd0g's README excludes Keychain, TCC-protected
+data and live Health data. The Photos traversal can reach `Library` because it
+is under the mobile home; it cannot climb past `/private/var/mobile` into
+`/private/var/containers`.
+
+**App icons therefore cannot come from the app bundles here.** WQ Files tries
+the system's icon API and LaunchServices' `iconDataForVariant:` first, then
+the bundle; on releases that refuse those, use **App Store Icons** for App
+Store apps and **Choose Icon** for sideloaded ones. The system icon cache under
+`/private/var/containers/Shared/SystemGroup/.../com.apple.IconsCache` is outside
+hotd0g's reach.
+
+App Bundles and System Data/System Groups are hidden on iOS 16/17/18 because
+their parents are outside this reach.
 
 ## Tools
 
@@ -536,12 +611,34 @@ and only change what you understand.
   If it keeps coming back, another app signed with the same App Group is
   changing it.
 
-- **Apps list is empty**: the Apps screen depends on a full `fsgetpath` scan of
-  the data volume. A missing/denied container parent, an unavailable inode
-  probe, or an exhausted scan bound is logged as `enumerate: …` and
-  `app scan: …` in **Log**. The current build only treats a *missing* parent as
-  failure; a denied parent and a completion-probe miss still return the
-  scanned subset, so refresh instead of assuming there are no apps.
+- **Apps list is empty**: with worse_query, the Apps screen can need a full
+  `fsgetpath` scan of the data volume. A missing/denied container parent, an
+  unavailable inode probe, or an exhausted scan bound is logged as
+  `enumerate: …` and `app scan: …` in **Log**. The current build only treats a
+  *missing* parent as failure; a denied parent and a completion-probe miss
+  still return the scanned subset, so refresh instead of assuming there are
+  no apps. With hotd0g (iOS 16/17/18, no App Group, or patched iOS 27.3+) no scan
+  is attempted: the Log says `enumerate …: worse_query is unavailable and
+  hotd0g can't list it` and the Apps screen points to **hotd0g Local Setup**.
+- **hotd0g Local Setup says "Needs a Siri-enabled signature"**: the signature
+  (and the provisioning profile) lack `com.apple.developer.siri`. The kernel
+  then interrupts the VoiceShortcuts XPC connection with
+  `NSCocoaErrorDomain 4097`; no folder outside the app opens. Re-sign as
+  described in [Signing: hotd0g](#signing-hotd0g-ios-161718). The Log line
+  `hotdog: VoiceShortcuts XPC … [siri=0 dev=0 …]` confirms it. A development
+  signature (`dev=1`) can sometimes use the service even without Siri.
+- **hotd0g says a carrier is missing**: the carrier is always required, but it
+  is usually found automatically. With iCloud Drive on, hotd0g uses the
+  `Mobile Documents` / `com~apple~CloudDocs` FileProvider bookmark, so no
+  picker appears. The picker is only needed when no FileProvider folder can be
+  found (for example iCloud Drive is off): choose any folder under **On My
+  iPhone** once in **Settings → Troubleshooting → hotd0g Local Setup**. The
+  selected folder is bookmarked, not read. Saving it runs a real test and
+  reports the result.
+- **hotd0g Ready but folders still empty**: open **Log** and look for
+  `hotdog: grant failed …` (the Photos/LocalStorage/plain attempts and their
+  reason). iOS 18 may refuse a specific path even though the container parent
+  opened; send the Log.
 - **`NO TOKEN`**: the container path was visible but `wq_grant` could not
   obtain a sandbox token. Common causes are a signer that dropped the App
   Group, an app-group cache-swap failure, or a container the app-group query
@@ -602,13 +699,42 @@ of **Log** shows the group it got, or "No App Group" when it got none.
   profile for that App ID. Sign the IPA with that profile, keeping the App
   Group entitlement.
 
+### Signing: hotd0g (iOS 16/17/18)
+
+hotd0g needs `com.apple.developer.siri` in **both** the app signature and the
+provisioning profile. A profile that allows Siri is not enough: the signer must
+also put the entitlement into the app. Most free Apple ID certificates do not
+have it; a paid certificate or a development profile may.
+
+1. Check the profile:
+   `security cms -D -i certificate.mobileprovision | grep -A2 com.apple.developer.siri`
+   It must print `<key>com.apple.developer.siri</key><true/>`.
+2. Add the entitlement when signing. `entitlements-hotd0g.plist` in this
+   repository contains the App Group and Siri; import it in the signer's
+   **Custom Entitlements** options (SideStore, ESign, Feather and similar
+   support this). Keep the Bundle ID matched to the profile.
+3. Install, then open **Settings → Log**. The hotd0g line shows
+   `siri=1` when the signature has it. If it shows `siri=0` or XPC `4097`,
+   the signing step did not apply the entitlement.
+4. Carrier: with iCloud Drive on, hotd0g finds the bookmark itself. Otherwise
+   open **Settings → Troubleshooting → hotd0g Local Setup** and choose any
+   folder under **On My iPhone** once. The folder is bookmarked, not read.
+
+Building locally:
+`WQ_ENTITLEMENTS=entitlements-hotd0g.plist ./build.sh` signs the IPA with the
+App Group and Siri entitlements. A sideloader still has to keep them and use a
+profile that authorizes them. Without Siri, leave the default
+`entitlements.plist`: WQ Files still builds and works through worse_query on
+iOS 26/27, and says clearly on iOS 16/17/18 that hotd0g is unavailable.
+
 ## Build and signing
 
 `./build.sh` compiles an arm64 binary and ad-hoc signs it with an App Group
 entitlement (`group.cz.kolbi.wqfiles`). The technique needs an App Group, so
 re-sign with a tool that keeps one; the app uses whichever group it actually
 receives and shows it at the top of the **Log**. If it reports "No App Group",
-the signer dropped it.
+the signer dropped it. Set `WQ_ENTITLEMENTS=entitlements-hotd0g.plist` to
+include the Siri entitlement needed by hotd0g (see above).
 
 The Shortcuts actions are App Intents, which exist in Swift only:
 `WQShortcuts.swift` is compiled with `swiftc`, and Xcode's
@@ -616,7 +742,7 @@ The Shortcuts actions are App Intents, which exist in Swift only:
 Shortcuts app reads, so the build needs a full Xcode, not only the Command
 Line Tools. The build fails if an action is missing from that metadata.
 
-The deployment minimum is iOS 26.0. Builds first run the host regression suite,
+The deployment minimum is iOS 16.0. Builds first run the host regression suite,
 then stage and validate the archive, metadata, signature and App Group before
 replacing `WQFiles.ipa` in the project directory. Set `WQ_SKIP_PREFLIGHT=1` for
 fixture builds that do not have a test tree. For a separate output, set
@@ -677,7 +803,10 @@ welcome.
 
 ## Credit and license
 
-- Sandbox technique: [worse_query](https://github.com/forcequitOS/worse_query)
+- Sandbox techniques: [worse_query](https://github.com/forcequitOS/worse_query) and
+  [hotd0g](https://github.com/lostfnm/hotd0g) (with ideas from
+  [blobswap](https://github.com/rooootdev/blobswap) and
+  [M7C10](https://github.com/iOSVNNews/M7C10))
   by Taj C (forcequit), GPL-3.0-or-later. This app reimplements it.
 - Container enumeration with `fsgetpath`: from
   [KAMUI](https://github.com/murk-sus/kamui-escape) by murk-sus.
