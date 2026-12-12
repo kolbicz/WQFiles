@@ -93,11 +93,19 @@ NSArray<WQHealthCheck *> *wq_health_run(void (^stage)(NSString *))
     // worse_query doesn't exist (iOS 16-18, patched 27.3 beta 2+) a missing
     // group is not a failure.
     if (stage) stage(WQLocalized(@"Checking the App Group…"));
+    // On iOS 26/27 a signature without the group can still reach other apps
+    // through hotd0g (wq_grant already falls back when worse_query has no
+    // group), so the group is only required when hotd0g can't connect.
     NSString *group = wq_app_group();
-    BOOL groupNeeded = wq_worse_query_supported_os();
+    BOOL worseQueryOS = wq_worse_query_supported_os();
+    BOOL hotdogInstead = !group && worseQueryOS && wq_access_route() != WQAccessRouteWorseQueryOnly &&
+        wq_hotdog_available();
+    if (hotdogInstead) wq_log(@"health: no App Group, so worse_query can't run; using hotd0g instead");
+    BOOL groupNeeded = worseQueryOS && !hotdogInstead;
     BOOL canAccess = group || !groupNeeded;
     [checks addObject:wq_check(@"App Group", group ? WQHealthOK : groupNeeded ? WQHealthFailed : WQHealthSkipped,
         group ?: groupNeeded ? WQLocalized(@"Missing: the tool that signed WQ Files removed it. Re-install with AltStore, SideStore or Impactor.")
+               : hotdogInstead ? WQLocalized(@"Missing, so worse_query can't run: WQ Files uses hotd0g instead, which doesn't use the App Group.")
                              : WQLocalized(@"Not needed: on this iOS version WQ Files uses hotd0g, which doesn't use the App Group.")) ];
 
     // 2. Other apps' folders.
