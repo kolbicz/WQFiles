@@ -601,6 +601,16 @@ static BOOL wq_hd_file_provider_storage_carrier(NSData **outBM, NSString **outBl
 // bookmarked. Every step is logged, so one device run shows what exists.
 static BOOL wq_hd_find_automatic_carrier(NSData **outBM, NSString **outBlob)
 {
+    // WQ Files' own Documents folder is shared in Files (On My iPhone →
+    // WQ Files: UIFileSharingEnabled), so it may belong to the LocalStorage
+    // domain and its bookmark carry a FileProvider identifier. Needs no
+    // access to anything else; logged either way.
+    NSString *ownDocs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (ownDocs.length && wq_hd_carrier_from(ownDocs, outBM, outBlob)) {
+        wq_log(@"hotdog: carrier is WQ Files' own Documents folder");
+        return YES;
+    }
+
     NSString *docs = [kLibraryRoot stringByAppendingPathComponent:@"Mobile Documents"];
     NSData *docsBM = nil;
     NSError *docsError = nil;
@@ -1246,36 +1256,42 @@ int64_t wq_hotdog_token(NSString *path)
         wq_hd_note_failure(canonical);
         return -2;
     }
-    // Every forged route needs the carrier, and the plain bookmark can only be
-    // made for a path we can already read. Without one, nothing here can
-    // work: fail at once instead of trying three routes per folder (a device
-    // log showed 1,154 identical failures, one per app folder, with Prefer
-    // hotd0g and no carrier). wq_hd_carrier logs the reason, throttled.
-    if (!wq_hd_carrier(NULL, NULL)) {
-        static NSUInteger skipped;
-        NSRecursiveLock *lock = wq_hd_lock();
-        [lock lock];
-        NSUInteger count = ++skipped;
-        [lock unlock];
-        if (count == 1 || count % 500 == 0)
-            wq_log(@"hotdog: no FileProvider carrier; skipped %lu grant(s) (latest %@)", (unsigned long)count, canonical);
-        wq_hd_note_failure(canonical);
-        return -4;
+    // The forged routes (Photos "../", LocalStorage fid=) need a carrier. The
+    // plain bookmark doesn't: on iOS 16/17 the daemon resolves it with no
+    // carrier at all, so it is always tried. Without a carrier, skip the
+    // forged routes instead of failing each one per folder (a device log on
+    // iOS 27.0.1 showed 1,154 such failures with Prefer hotd0g).
+    BOOL carrier = wq_hd_carrier(NULL, NULL);
+    if (carrier) {
+        handle = wq_hd_try_photos(canonical, &photosError);
+        if (handle < 0) handle = wq_hd_try_fid(canonical, &fidError);
+    } else {
+        photosError = fidError = @"no carrier";
     }
-    handle = wq_hd_try_photos(canonical, &photosError);
-    if (handle < 0) handle = wq_hd_try_fid(canonical, &fidError);
     if (handle < 0) handle = wq_hd_try_plain(canonical, &plainError);
 
     if (handle >= 0) {
         wq_hd_set_status([NSString stringWithFormat:@"active (%@)", canonical.lastPathComponent ?: canonical]);
         // A resolved-path mismatch is not fatal (the token can cover the
         // parent); the openable check above is what decides.
-        wq_log(@"hotdog: granted %@", canonical);
+        wq_log(@"hotdog: granted %@%@", canonical, carrier ? @"" : @" (plain bookmark, no carrier)");
         return handle;
     }
     wq_hd_note_failure(canonical);
     NSString *detail = [NSString stringWithFormat:@"grant failed for %@ (photos=%@, fid=%@, plain=%@)",
                         canonical, photosError ?: @"skip", fidError ?: @"skip", plainError ?: @"skip"];
+    if (!carrier) {
+        // The same failure for every folder: log the first and then a count.
+        static NSUInteger failedWithoutCarrier;
+        NSRecursiveLock *lock = wq_hd_lock();
+        [lock lock];
+        NSUInteger count = ++failedWithoutCarrier;
+        [lock unlock];
+        wq_hd_set_status(@"no FileProvider carrier, and the plain bookmark route is refused on this iOS version; choose a folder under On My iPhone in hotd0g Local Setup");
+        if (count == 1) wq_log(@"hotdog: %@", detail);
+        else if (count % 500 == 0) wq_log(@"hotdog: %lu grants failed without a carrier (latest %@)", (unsigned long)count, canonical);
+        return -4;
+    }
     wq_hd_set_status(detail);
     wq_log(@"hotdog: %@", detail);
     return handle < 0 ? handle : -4;
