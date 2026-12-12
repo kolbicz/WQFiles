@@ -3226,8 +3226,10 @@ static NSString *wq_sqlite_set_key(NSString *path)
         for (NSString *entry in entries) {
             entryIndex++;
             // Each container needs a token and its identifier: hundreds take a
-            // few seconds, so show where it is.
-            if (haveFullPaths && (entryIndex == 1 || entryIndex % 10 == 0)) {
+            // few seconds, so show where it is. That includes folders hotd0g
+            // lists directly (iOS 15-18): the names come at once, the labels
+            // need a grant each.
+            if ((haveFullPaths || labels) && (entryIndex == 1 || entryIndex % 10 == 0)) {
                 NSUInteger shown = entryIndex;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (generation != self->_scanGeneration || cancellation.isCancelled) return;
