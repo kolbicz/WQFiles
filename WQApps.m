@@ -1806,13 +1806,19 @@ static void WQAppScanWatch(WQScanCancellation *cancellation, NSUInteger lastSeri
                 [self.tableView reloadData];
                 });
             });
-        if (!cancellation.isCancelled && !wq_display_names_loaded()) {
+        // Said before asking whether the names are loaded: that question
+        // waits while another caller (the startup check, on a first launch)
+        // is still reading the app database, which can take seconds, and
+        // "Finding apps… 100%" stayed on screen meanwhile.
+        if (!cancellation.isCancelled) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (generation != self->_scanGeneration || cancellation.isCancelled) return;
                 self->_status = WQLocalized(@"Reading app names…");
                 [self->_scanTask progress:self->_status generation:taskGeneration];
                 [self.tableView reloadData];
             });
+        }
+        if (!cancellation.isCancelled && !wq_display_names_loaded()) {
             WQAppScanStep(@"reading app names");
             CFAbsoluteTime namesStarted = CFAbsoluteTimeGetCurrent();
             wq_load_display_names();

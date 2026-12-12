@@ -869,13 +869,15 @@ static NSString *WQCacheSelectionKey(WQCacheItem *item)
                 wq_log(@"cache scan: %@ container enumeration failed", kind);
                 continue;
             }
-            if (!cancellation.isCancelled && !wq_display_names_loaded()) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (generation != self->_scanGeneration || cancellation.isCancelled) return;
-                [self setStatus:WQLocalizedNullable(@"Reading app names…")];
-            });
-            wq_load_display_names();
-        }
+            // Said before asking: the question waits while the startup check
+            // is still reading the app database (seconds on a first launch).
+            if (isAppRoot && !cancellation.isCancelled) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (generation != self->_scanGeneration || cancellation.isCancelled) return;
+                    [self setStatus:WQLocalizedNullable(@"Reading app names…")];
+                });
+            }
+            if (!cancellation.isCancelled && !wq_display_names_loaded()) wq_load_display_names();
             if (!containers.count) [emptyRoots addObject:kind];
             NSUInteger idx = 0;
             checkedContainers += containers.count;
