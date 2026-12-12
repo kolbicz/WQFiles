@@ -21,6 +21,15 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "0.9.61",
+          "buildVersion": "132",
+          "date": "2026-12-12",
+          "size": 3725934,
+          "downloadURL": "https://github.com/kolbicz/WQFiles/releases/download/v0.9.61/WQFiles.ipa",
+          "localizedDescription": "hotd0g with a development signature (no Siri entitlement needed), hotd0g when the signature has no App Group, Choose Icon from Photos or Files with a Search button, and chosen icons that show at once.",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.9.51",
           "buildVersion": "125",
           "date": "2026-12-10",
