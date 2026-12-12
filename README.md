@@ -8,8 +8,9 @@ escapes: no jailbreak and no kernel exploit. See [Access routes](#access-routes)
 > [!WARNING]
 > **Apple patched worse_query in iOS 27.3 beta 2** (build 24C5049d). WQ Files
 > falls back to hotd0g there, on iOS 16/17/18, and wherever the signature has
-> no App Group. hotd0g needs no special entitlement (tested on iPadOS 27.0.1
-> with development and distribution signatures, free and paid); on iOS 18 and
+> no App Group. hotd0g needs no special entitlement (tested with a free
+> certificate on iOS 16, 17, 18 and iPadOS 27.0.1, and with paid development
+> and distribution signatures on iPadOS 27.0.1); on iOS 18 and
 > iOS 27 it needs a FileProvider carrier (iOS 16/17 don't). See
 > [Signing: hotd0g](#signing-hotd0g-ios-161718).
 
@@ -34,8 +35,8 @@ Internal Daemons and App Groups appear without the hours-long
 "Scan all files?" pass. App names come from the LaunchServices database, which
 hotd0g can read on these releases. This support is experimental: it needs,
 on iOS 18, a FileProvider carrier (iOS 16/17
-reach the folders without one), and is not yet validated on every iOS 16/17/18
-build. iOS 15 and older are not supported.
+reach the folders without one). It was tested with a free certificate on
+iOS 16, 17 and 18; on iOS 16 and 17 apps also show their own icons. iOS 15 and older are not supported.
 
 WQ Files is available in 44 languages (see [Translations](#translations)). It follows
 the device language; **Language** in WQ Files' Settings picks another, used
@@ -52,8 +53,9 @@ Tested by the maintainer on:
 | iPad Air 5 | iPadOS 27.0.1 |
 | iPhone 14 Pro (iPhone15,2) | 26.7.1 |
 
-Users have also reported it working on iOS 26.5, 26.7.3, 27.2 and 27.3 beta 1.
-On iOS 27.3 beta 2 or later, and on iOS 16/17/18, hotd0g is used instead; see
+Through hotd0g it was also tested on iOS 16, 17 and 18, signed with a free
+certificate. Users have also reported it working on iOS 26.5, 26.7.3, 27.2 and
+27.3 beta 1. On iOS 27.3 beta 2 or later, and on iOS 16/17/18, hotd0g is used instead; see
 [Access routes](#access-routes) for its signing requirements.
 Works on a device or iOS version not listed here? Open an issue with the Log
 (Settings → Log → Share).
@@ -115,10 +117,11 @@ app unable to open any other app's folder. The Log says so once on startup.
 
 hotd0g works by connecting to Siri Shortcuts' XPC service, which resolves a
 bookmark without the access check its siblings have. The service accepted
-every signature tried so far: on iPadOS 27.0.1 a build with neither the Siri
-entitlement nor an App Group listed every app when signed with a free Apple ID
-certificate, a paid development profile, and an Ad Hoc distribution profile;
-adding `com.apple.developer.siri` changed nothing. If the connection is ever
+every signature tried so far: a build with neither the Siri entitlement nor an
+App Group listed every app when signed with a free Apple ID certificate (iOS
+16, 17, 18 and iPadOS 27.0.1), a paid development profile and an Ad Hoc
+distribution profile (iPadOS 27.0.1); adding `com.apple.developer.siri`
+changed nothing. If the connection is ever
 refused, the Log shows `hotdog: VoiceShortcuts XPC …` with error 4097 and the
 signature's `siri=` and `dev=` flags.
 
@@ -146,7 +149,8 @@ is under the mobile home; it cannot climb past `/private/var/mobile` into
 
 **App icons therefore cannot come from the app bundles here.** WQ Files tries
 the system's icon API and LaunchServices' `iconDataForVariant:` first, then
-the bundle; on releases that refuse those, use **App Store Icons** for App
+the bundle. On iOS 16 and 17 the system answers, so apps show their own icons;
+on releases that refuse those, use **App Store Icons** for App
 Store apps and **Choose Icon** (an App Store app, or an image from Photos or
 Files) for the rest. The system icon cache under
 `/private/var/containers/Shared/SystemGroup/.../com.apple.IconsCache` is outside
@@ -719,17 +723,17 @@ of **Log** shows the group it got, or "No App Group" when it got none.
 
 ### Signing: hotd0g (iOS 16/17/18)
 
-hotd0g needs no special entitlement. On iPadOS 27.0.1 a build with neither
+hotd0g needs no special entitlement. A build with neither
 `com.apple.developer.siri` nor an App Group reached every app with each of:
 
-| Signature | `get-task-allow` | Siri | Result |
-|---|---|---|---|
-| Free Apple ID certificate (AltStore, SideStore, Sideloadly) | 1 | no | works |
-| Paid development profile (Xcode) | 1 | no | works |
-| Ad Hoc distribution profile (Feather, ESign and similar sign this way) | 0 | no | works |
-| Ad Hoc distribution profile | 0 | yes | works |
+| Signature | `get-task-allow` | Siri | Tested on | Result |
+|---|---|---|---|---|
+| Free Apple ID certificate (AltStore, SideStore, Sideloadly) | 1 | no | iOS 16, 17, 18, iPadOS 27.0.1 | works |
+| Paid development profile (Xcode) | 1 | no | iPadOS 27.0.1 | works |
+| Ad Hoc distribution profile (Feather, ESign and similar sign this way) | 0 | no | iPadOS 27.0.1 | works |
+| Ad Hoc distribution profile | 0 | yes | iPadOS 27.0.1 | works |
 
-iOS 16–18 and iOS 27.3 beta 2+ haven't been tested this way yet. Only if the
+iOS 27.3 beta 2+ hasn't been tested this way yet. Only if the
 Log shows `hotdog: VoiceShortcuts XPC … 4097` is it worth trying the Siri
 entitlement; it has to be in **both** the app signature and the provisioning
 profile:
