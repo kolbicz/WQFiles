@@ -6982,7 +6982,7 @@ static void wq_confirm_reset_access_cache(UIViewController *host, void (^done)(v
 }
 
 static NSString *const kWQTroubleshootingFooter =
-    @"hotd0g Local Setup: hotd0g needs a Siri-enabled signature (com.apple.developer.siri) and a FileProvider bookmark. With iCloud Drive off, choose a folder under On My iPhone once; the selected folder is not read. On iOS 18/17 and patched iOS 27.3, WQ Files lists app folders through hotd0g instead of scanning all files.\n\nReset Access Cache: use it when folders stay empty or the startup check says sandbox access failed. It repairs WQ Files' own cache folder in its App Group; nothing is deleted.";
+    @"hotd0g Local Setup: hotd0g needs a Siri-enabled signature (com.apple.developer.siri). On iOS 18 and iOS 27 it also needs a FileProvider bookmark; iOS 16/17 need none. With iCloud Drive off, choose a folder under On My iPhone once; the selected folder is not read. Where worse_query already works, this is optional — only for hotd0g's faster direct listing. On iOS 18 and patched iOS 27.3, WQ Files lists app folders through hotd0g instead of scanning all files.\n\nReset Access Cache: use it when folders stay empty or the startup check says sandbox access failed. It repairs WQ Files' own cache folder in its App Group; nothing is deleted.";
 
 // The sandbox-escape route names, for the Troubleshooting row and its chooser.
 // English-only for now: this is an experimental control.
@@ -7013,7 +7013,7 @@ static void wq_test_hotdog_carrier(UIViewController *host, void (^finish)(BOOL o
 static void wq_choose_access_route(UIViewController *host, UIView *source, void (^done)(void))
 {
     UIAlertController *sheet = wq_alert_controller(@"Access Route",
-        @"Which sandbox-escape primitive reaches files. Automatic uses worse_query and falls back to hotd0g; Prefer hotd0g tries hotd0g first; worse_query only never uses it. On iOS 16/17/18 worse_query does not exist, so hotd0g is always used and needs a Siri-enabled signature plus a FileProvider carrier.",
+        @"Which sandbox-escape primitive reaches files. Automatic uses worse_query and falls back to hotd0g; Prefer hotd0g tries hotd0g first; worse_query only never uses it. On iOS 16/17/18 worse_query does not exist, so hotd0g is always used and needs a Siri-enabled signature (and, on iOS 18, a FileProvider carrier; iOS 16/17 need none). Where worse_query works, Prefer hotd0g keeps using worse_query if hotd0g has no carrier, so it never asks for a folder.",
         UIAlertControllerStyleActionSheet);
     WQAccessRoute current = wq_effective_access_route();
     BOOL canUseWorseQuery = wq_worse_query_available();
@@ -7118,15 +7118,24 @@ static void wq_test_hotdog_carrier(UIViewController *host, void (^finish)(BOOL o
 {
     UIAlertController *waiting = wq_alert_controller(@"Testing hotd0g", @"Connecting to Siri Shortcuts and listing the app folders…", UIAlertControllerStyleAlert);
     [host presentViewController:waiting animated:YES completion:nil];
+    // The listing can get stuck in hotd0g's inode walk if the Shortcuts
+    // daemon is slow to answer. Report on whichever comes first — the result
+    // or a deadline — so the alert never hangs. settle runs once, on the main
+    // thread; the background work still finishes and its result is dropped.
+    __block BOOL settled = NO;
+    void (^settle)(BOOL, NSUInteger, NSString *) = ^(BOOL ok, NSUInteger count, NSString *status) {
+        if (settled) return;
+        settled = YES;
+        UIViewController *presenter = waiting.presentingViewController ?: host;
+        [presenter dismissViewControllerAnimated:YES completion:^{ if (finish) finish(ok, count, status); }];
+    };
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<NSString *> *apps = wq_hotdog_list_dir(@"/private/var/mobile/Containers/Data/Application");
         NSString *status = wq_hotdog_status();
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIViewController *presenter = waiting.presentingViewController ?: host;
-            [presenter dismissViewControllerAnimated:YES completion:^{
-                if (finish) finish(apps != nil, apps.count, status);
-            }];
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ settle(apps != nil, apps.count, status); });
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        settle(NO, 0, WQLocalized(@"hotd0g didn't answer in time. The Siri Shortcuts service may be slow or unreachable; see Log."));
     });
 }
 

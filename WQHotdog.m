@@ -1080,6 +1080,11 @@ static unsigned long long wq_hd_inode(NSString *path)
 
     unsigned long long curIno = 0;
     NSString *curPath = nil;
+    // The boot-root search below probes up to 512 inode ids, each an XPC round
+    // trip. If the Shortcuts daemon answers slowly, that can run for minutes
+    // and the UI appears hung. Stop after a wall-clock budget: a slow daemon
+    // then fails fast and the caller falls back (worse_query, or the picker).
+    CFAbsoluteTime inodeDeadline = CFAbsoluteTimeGetCurrent() + 8.0;
     for (NSString *boot in @[@"/private/var/mobile", @"/private/var"]) {
         if (!wq_hd_under(path, boot)) continue;
         NSNumber *rootKnown = nil;
@@ -1101,6 +1106,10 @@ static unsigned long long wq_hd_inode(NSString *path)
             break;
         }
         for (unsigned long long i = 1; i <= 512; i++) {
+            if (CFAbsoluteTimeGetCurrent() > inodeDeadline) {
+                wq_log(@"hotdog: inode search for %@ gave up after the time budget (daemon too slow)", boot);
+                break;
+            }
             NSString *resolved = nil;
             int64_t handle = wq_hd_resolve_item(kLocalStorageProvider, @"",
                                                 [NSString stringWithFormat:@"fid=%llu", i], &resolved);

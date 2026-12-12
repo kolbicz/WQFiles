@@ -8,8 +8,9 @@ escapes: no jailbreak and no kernel exploit. See [Access routes](#access-routes)
 > [!WARNING]
 > **Apple patched worse_query in iOS 27.3 beta 2** (build 24C5049d). WQ Files
 > falls back to hotd0g there and on iOS 16/17/18. hotd0g needs a Siri-enabled
-> signature (`com.apple.developer.siri`) and a FileProvider carrier; without
-> them WQ Files still opens its own folders but not other apps' data. See
+> signature (`com.apple.developer.siri`); on iOS 18 and iOS 27 it also needs a
+> FileProvider carrier (iOS 16/17 don't). Without them WQ Files still opens its
+> own folders but not other apps' data. See
 > [Signing: hotd0g](#signing-hotd0g-ios-161718).
 
 <p align="center"><img src="screenshots/ipad-home.webp" width="520" alt="WQ Files home screen on iPad"></p>
@@ -32,8 +33,9 @@ be listed directly after hotd0g grants them, so App Data, Extension Data,
 Internal Daemons and App Groups appear without the hours-long
 "Scan all files?" pass. App names come from the LaunchServices database, which
 hotd0g can read on these releases. This support is experimental: it needs a
-Siri-enabled signature and a FileProvider carrier, and is not yet validated on
-every iOS 16/17/18 build. iOS 15 and older are not supported.
+Siri-enabled signature (and, on iOS 18, a FileProvider carrier; iOS 16/17
+reach the folders without one), and is not yet validated on every iOS 16/17/18
+build. iOS 15 and older are not supported.
 
 WQ Files is available in 44 languages (see [Translations](#translations)). It follows
 the device language; **Language** in WQ Files' Settings picks another, used
@@ -101,7 +103,7 @@ used; the Log shows the choice.
 | Route | Works on | Needs |
 |---|---|---|
 | **worse_query** (default where available) | iOS 26.0–26.7.3, iOS 27.0–27.3 beta 1 | An App Group entitlement |
-| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | `com.apple.developer.siri` in the signature, and a FileProvider carrier bookmark |
+| **hotd0g** | iOS 15.0–27.3 (WQ Files targets 17+) | `com.apple.developer.siri` in the signature. A FileProvider carrier on iOS 18 and iOS 27 (iOS 16/17 need none); where worse_query works, the carrier is optional and only speeds up listing |
 
 **Automatic** uses worse_query where it works and falls back to hotd0g.
 **Prefer hotd0g** tries hotd0g first. **worse_query only** disables hotd0g.
@@ -627,14 +629,16 @@ and only change what you understand.
   described in [Signing: hotd0g](#signing-hotd0g-ios-161718). The Log line
   `hotdog: VoiceShortcuts XPC … [siri=0 dev=0 …]` confirms it. A development
   signature (`dev=1`) can sometimes use the service even without Siri.
-- **hotd0g says a carrier is missing**: the carrier is always required, but it
-  is usually found automatically. With iCloud Drive on, hotd0g uses the
-  `Mobile Documents` / `com~apple~CloudDocs` FileProvider bookmark, so no
-  picker appears. The picker is only needed when no FileProvider folder can be
-  found (for example iCloud Drive is off): choose any folder under **On My
-  iPhone** once in **Settings → Troubleshooting → hotd0g Local Setup**. The
-  selected folder is bookmarked, not read. Saving it runs a real test and
-  reports the result.
+- **hotd0g says a carrier is missing**: a carrier is needed only on iOS 18 and
+  iOS 27; on iOS 16/17 hotd0g reaches the folders without one. Where it is
+  needed and iCloud Drive is on, hotd0g uses the `Mobile Documents` /
+  `com~apple~CloudDocs` FileProvider bookmark automatically, so no picker
+  appears. With iCloud Drive off, choose any folder under **On My iPhone** once
+  in **Settings → Troubleshooting → hotd0g Local Setup**; the selected folder
+  is bookmarked, not read, and saving it runs a real test. On iOS 26/27,
+  worse_query already provides access, so a missing carrier is not a problem:
+  **Prefer hotd0g** simply keeps using worse_query and does not ask for a
+  folder. Set one up only for the faster direct listing.
 - **hotd0g Ready but folders still empty**: open **Log** and look for
   `hotdog: grant failed …` (the Photos/LocalStorage/plain attempts and their
   reason). iOS 18 may refuse a specific path even though the container parent
@@ -716,9 +720,12 @@ have it; a paid certificate or a development profile may.
 3. Install, then open **Settings → Log**. The hotd0g line shows
    `siri=1` when the signature has it. If it shows `siri=0` or XPC `4097`,
    the signing step did not apply the entitlement.
-4. Carrier: with iCloud Drive on, hotd0g finds the bookmark itself. Otherwise
-   open **Settings → Troubleshooting → hotd0g Local Setup** and choose any
-   folder under **On My iPhone** once. The folder is bookmarked, not read.
+4. Carrier: needed on iOS 18 and iOS 27; iOS 16/17 reach the folders without
+   one. With iCloud Drive on, hotd0g finds the bookmark itself. Otherwise open
+   **Settings → Troubleshooting → hotd0g Local Setup** and choose any folder
+   under **On My iPhone** once. The folder is bookmarked, not read. On iOS 26/27
+   worse_query already works, so this is optional there — only for hotd0g's
+   faster direct listing.
 
 Building locally:
 `WQ_ENTITLEMENTS=entitlements-hotd0g.plist ./build.sh` signs the IPA with the
