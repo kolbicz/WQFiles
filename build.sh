@@ -10,6 +10,27 @@ cd "$ROOT"
 MINIMUM_IOS_VERSION=15.0
 FINAL_IPA=${WQFILES_FINAL_IPA:-WQFiles.ipa}
 
+# iOS 27 runs an app linked with an older SDK in compatibility mode: on the
+# iPhone Duo's open screen it gets a phone-sized window with black bars
+# instead of the whole screen. Info.plist can't change that; only the SDK the
+# binary is linked with can. Checked before the preflight so a build with the
+# wrong Xcode selected fails at once. WQ_ALLOW_OLD_SDK=1 builds anyway.
+MINIMUM_SDK_MAJOR=27
+SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+if ! [[ "${SDK_VERSION%%.*}" =~ ^[0-9]+$ ]]; then
+    echo "can't read the iOS SDK version (xcrun reported '$SDK_VERSION')" >&2
+    exit 1
+fi
+if (( ${SDK_VERSION%%.*} < MINIMUM_SDK_MAJOR )); then
+    if [[ "${WQ_ALLOW_OLD_SDK:-0}" == 1 ]]; then
+        echo "WARNING: building with iOS SDK $SDK_VERSION (WQ_ALLOW_OLD_SDK=1); this IPA is letterboxed on the iPhone Duo's open screen." >&2
+    else
+        echo "iOS SDK $SDK_VERSION is older than $MINIMUM_SDK_MAJOR.0: the app would be letterboxed on the iPhone Duo's open screen." >&2
+        echo "select Xcode $MINIMUM_SDK_MAJOR or later (xcode-select -s, or DEVELOPER_DIR=...), or set WQ_ALLOW_OLD_SDK=1" >&2
+        exit 1
+    fi
+fi
+
 # Publish only after the host regression suite passes. The packaged artifact
 # still needs device validation, but this prevents a known-broken source tree
 # from replacing the release IPA. The runner is required: a missing runner

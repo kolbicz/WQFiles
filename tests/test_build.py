@@ -21,6 +21,10 @@ if [ "$1" = "--sdk" ] && [ "$3" = "--show-sdk-path" ]; then
     printf '%s\n' "$FAKE_SDK"
     exit 0
 fi
+if [ "$1" = "--sdk" ] && [ "$3" = "--show-sdk-version" ]; then
+    printf '%s\n' "${FAKE_SDK_VERSION:-27.3}"
+    exit 0
+fi
 if [ "$1" = "--sdk" ] && [ "$3" = "clang" ]; then
     if [ -n "${FAKE_CLANG_ARGS:-}" ]; then printf '%s\n' "$@" > "$FAKE_CLANG_ARGS"; fi
     output=
@@ -267,6 +271,51 @@ class StagedBuildTests(unittest.TestCase):
                 self.assertFalse(marker.exists())
                 self.assertIn("preflight SKIPPED", result.stderr)
                 self.assertTrue((project / "WQFiles.ipa").is_file())
+
+    def _run_sdk_case(self, sdk_version, allow_old=False):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        final = root / "out" / "WQFiles.ipa"
+        final.parent.mkdir()
+        environment = self._fake_environment(root)
+        environment["WQFILES_FINAL_IPA"] = str(final)
+        environment["FAKE_SDK_VERSION"] = sdk_version
+        environment.pop("WQ_ALLOW_OLD_SDK", None)
+        if allow_old:
+            environment["WQ_ALLOW_OLD_SDK"] = "1"
+        result = subprocess.run(
+            [str(BUILD)], cwd=ROOT, env=environment,
+            text=True, capture_output=True, check=False, timeout=120,
+        )
+        return result, final
+
+    def test_sdk_older_than_27_fails_without_an_ipa(self):
+        # An iOS 26 SDK build is letterboxed on the iPhone Duo's open screen.
+        result, final = self._run_sdk_case("26.2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("iOS SDK 26.2 is older than 27.0", result.stderr)
+        self.assertFalse(final.exists())
+
+    def test_unreadable_sdk_version_fails(self):
+        result, final = self._run_sdk_case("unknown")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("can't read the iOS SDK version", result.stderr)
+        self.assertFalse(final.exists())
+
+    def test_old_sdk_builds_only_when_allowed_and_says_so(self):
+        result, final = self._run_sdk_case("26.2", allow_old=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("letterboxed", result.stderr)
+        self.assertTrue(final.is_file())
+
+    def test_sdk_27_and_later_build(self):
+        for version in ("27.0", "27.3", "28.0"):
+            with self.subTest(version=version):
+                result, final = self._run_sdk_case(version)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("letterboxed", result.stderr)
+                self.assertTrue(final.is_file())
 
     def test_compiles_for_the_info_plist_minimum_os(self):
         # Executable policy check: the deployment target build.sh actually

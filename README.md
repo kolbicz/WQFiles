@@ -859,6 +859,11 @@ The Shortcuts actions are App Intents, which exist in Swift only:
 Shortcuts app reads, so the build needs a full Xcode, not only the Command
 Line Tools. The build fails if an action is missing from that metadata.
 
+The build needs the iOS 27 SDK or later (Xcode 27). iOS 27 runs an app linked
+with an older SDK in compatibility mode, which on the iPhone Duo's open screen
+is a phone-sized window with black bars; the build stops if the selected Xcode
+has an older SDK (`WQ_ALLOW_OLD_SDK=1` builds anyway, with a warning).
+
 The deployment minimum is iOS 15.0. App Intents (iOS 16) are weak-linked, and
 the Swift object links the toolchain's compatibility libraries for iOS 15. Builds first run the host regression suite,
 then stage and validate the archive, metadata, signature and App Group before
